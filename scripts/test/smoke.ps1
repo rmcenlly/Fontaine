@@ -44,6 +44,25 @@ New-Item -ItemType Directory (Join-Path $dir 'theme-ext/themes') | Out-Null
 Write-Fixture 'theme-ext/package.json' (Bytes '{ "contributes": { "themes": [{ "label": "Smoke Paper", "uiTheme": "vs", "path": "./themes/paper.json" }] } }')
 Write-Fixture 'theme-ext/themes/base.json' (Bytes '{ "colors": { "editor.background": "#fafafa", "editor.foreground": "#202020" } }')
 Write-Fixture 'theme-ext/themes/paper.json' (Bytes ("// smoke theme`n" + '{ "include": "./base.json", "colors": { "editor.background": "#fffdf5", }, "tokenColors": [{ "scope": "comment", "settings": { "foreground": "#00aa00" } }] }'))
+# M5: Markdown round-trip fixtures. Each must come back byte for byte after the app shows it live,
+# split and as a preview (`<name>.out`, written the way Save writes).
+$md = [ordered]@{}
+$md['md-lists.md'] = Bytes ("# Lists`n`n* star one`n* star two  `n  continued after a hard break`n- dash one`n  - nested dash`n    1. ordered`n    2. second`n" +
+  "- [ ] open task`n- [x] done task`n+ plus item`n`n10) paren ordered`n11) next")
+$md['md-crlf-bom.md'] = [byte[]](0xEF, 0xBB, 0xBF) + (Bytes ("Setext title`r`n============`r`n`r`nSome *em*, __strong__, ~~strike~~ and ``code``.`r`n`r`n" +
+  "``````ts`r`nconst a: number = 1;`r`n```````r`n`r`n| Col | Other |`r`n|-----|-------|`r`n| 1   | two   |`r`n"))
+$md['md-tables.md'] = Bytes ("| a | b | c |`n|:--|:-:|--:|`n| 1 |`n| x \| y | ``p|q`` | 3 | extra |`n|  | empty |   |`n`nNot | a table`n`n" +
+  "| single |`n|---|`n| row |`n")
+$md['md-mixed.md'] = Bytes ("---`ntitle: Front matter`ntags: [a, b]`n---`n`n# Mixed bag`n`n> quote`n> > nested quote`n`n" +
+  "Visit [the site](https://example.com `"Title`") or <https://example.org>, see [below](#mixed-bag) and [a file](md-lists.md).`n`n" +
+  "![local](img/dot.png) and ![remote](https://example.com/x.png)`n`n<script>alert(1)</script>`n<img src=x onerror=alert(1)>`n[bad](javascript:alert(1))`n`n" +
+  "***`n___`n`n\*not em\* and a tab`there, unicode: café, 日本語, emoji 🎉`n`n- [ ] a task in the mix`n`n" +
+  "``````python`ndef f(x):`n    return x * 2`n```````n`n| k | v |`n|---|---|`n| a | b |`n`nFootnote ref[^1].`n`n[^1]: The note.`n")
+$md['md-notrail.md'] = Bytes "first`r`n`r`n    indented code`r`nlast`t "
+foreach ($k in $md.Keys) { Write-Fixture $k $md[$k] }
+New-Item -ItemType Directory (Join-Path $dir 'img') | Out-Null
+Write-Fixture 'img/dot.png' ([Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='))
+
 $untouchedMtime = (Get-Item (Join-Path $dir 'untouched.txt')).LastWriteTimeUtc
 
 # Run --------------------------------------------------------------------------------------------
@@ -93,6 +112,10 @@ Expect-Bytes 'replace-a.txt' (Bytes "one done`n")
 Expect-Bytes 'replace-b.txt' (Bytes "done and replace-me`r`n")
 Expect-Bytes 'made/renamed.txt' ([byte[]]@())
 Add-Result 'disk: binary.bin deleted' (-not (Test-Path (Join-Path $dir 'binary.bin')))
+foreach ($k in $md.Keys) {
+  Expect-Bytes "$k.out" $md[$k]
+  Add-Result "disk: $k untouched" ((Compare-Object ([IO.File]::ReadAllBytes((Join-Path $dir $k))) $md[$k] -SyncWindow 0) -eq $null)
+}
 
 $results | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
 $failed = @($results | Where-Object { -not $_.Pass }).Count

@@ -83,6 +83,10 @@ export const TOKENS: Record<string, TokenSpec> = {
   "gutter-del": { keys: ["editorGutter.deletedBackground"] },
   error: { keys: ["errorForeground"] },
   link: { keys: ["textLink.foreground"] },
+  /** Markdown live view and preview: code ground, rules and quote bars. */
+  "md-code-bg": { keys: ["textCodeBlock.background"], derive: (_, t) => mix(t.paper, t.text, 0.06) },
+  "md-rule": { keys: ["textSeparator.foreground", "textBlockQuote.border"], derive: (_, t) => mix(t.paper, t.text, 0.2) },
+  "md-quote": { keys: ["textBlockQuote.border"], derive: (_, t) => mix(t.paper, t.signal, 0.6) },
 };
 
 /** Keys whose values may be translucent but must render as solid fills on chrome. */

@@ -98,6 +98,9 @@ Your `colors.json` overrides are merged over the theme first, the way
 | `--f-badge-bg` / `--f-badge-fg` | Rail count badge | `activityBarBadge.background` / `activityBarBadge.foreground` |
 | `--f-git-mod` / `-add` / `-del` / `-untracked` / `-conflict` | Git state | `gitDecoration.*ResourceForeground`, `editorGutter.*Background` |
 | `--f-shadow` | Overlay elevation | `widget.shadow` |
+| `--f-md-code-bg` | Markdown code ground, table header | `textCodeBlock.background` → derived (text 6% over paper) |
+| `--f-md-rule` | Markdown rules, table lines, h1/h2 underline | `textSeparator.foreground`, `textBlockQuote.border` → derived (text 20%) |
+| `--f-md-quote` | Markdown quote bar | `textBlockQuote.border` → derived (signal 60%) |
 
 **`fontaine.*` keys** are extra keys that any theme or `colors.json` may set. Themes that don't
 set them fall back to the standard keys above. Missing standard keys fall back to VS Code's
@@ -237,6 +240,23 @@ that changes:
   case, whole word) are 22px icon buttons inside the input. The on state is the inactive-tab card
   (`--f-tab-bg` with `--f-text`), not card stock (`--f-select-bg` matches light paper and would
   vanish) and never blue (blue is focus only).
+- **Markdown views** (M5). A Markdown file shows as Text, Live, Split or Preview; the status bar
+  names the view and opens a picker, and Ctrl+Shift+V cycles through them. The last view is
+  remembered per file; `markdownDefaultView` (default Text) decides the first.
+  - *Live and Preview read as one page:* the UI face at code size + 2px, line height 1.65, a 46rem
+    measure centred on `--f-paper`, no gutter. Headings step 1.75 / 1.4 / 1.18 / 1.05em at
+    weight 650; h1 and h2 in the preview carry a 1px `--f-md-rule` underline. Code (inline and
+    blocks) is Cascadia on `--f-md-code-bg` with a 3–4px radius. Links are `--f-link`,
+    underlined 1px. Bullets and list numbers are `--f-signal`, the one brass touch in the page;
+    checkboxes take `accent-color: --f-signal`. Quotes are `--f-secondary` text with a 3px
+    `--f-md-quote` bar (typographic convention, not a card accent). Tables use 1px
+    `--f-md-rule` hairlines and a `--f-md-code-bg` header row.
+  - *Live:* the lines the cursor or selection touch show their raw Markdown in place, so editing
+    never jumps into a different mode. Tables draw as tables until the cursor enters them.
+  - *Split:* 50/50 with a 1px `--f-chrome-edge` rule; the panes scroll together. Double-clicking
+    the preview puts the cursor on that source line.
+  - Remote images are never fetched (the CSP allows only the app and local files); they show
+    their alt text in `--f-secondary` italic, as do missing local images.
 - **Inquire file rows** carry their match count in the same mono data column as tree rows
   (`--f-chrome-dim`, tabular), not a badge: brass pills belong to the rail.
 

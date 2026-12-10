@@ -1,6 +1,7 @@
 <script lang="ts">
   import { activeTab } from "../lib/tabs/tabs.svelte";
-  import { encodingLabel, pickEncoding, pickEol, pickIndent, pickLanguage, openAcquire } from "../lib/app.svelte";
+  import { encodingLabel, pickEncoding, pickEol, pickIndent, pickLanguage, pickMdView, openAcquire } from "../lib/app.svelte";
+  import { isMarkdown, viewLabel, viewOf } from "../lib/markdown/views.svelte";
   import { chordState } from "../lib/commands/registry.svelte";
   import { settings } from "../lib/settings.svelte";
   import { workspace, openFolderDialog } from "../lib/workspace/workspace.svelte";
@@ -55,6 +56,9 @@
         {text.eol.toUpperCase()}{#if text.mixedEol}&nbsp;(mixed){/if}
       </button>
       <button class="seg" onclick={pickLanguage} aria-label="Language: {text.language}. Change language mode">{text.language}</button>
+      {#if isMarkdown(text)}
+        <button class="seg" onclick={pickMdView} title="Markdown view (Ctrl+Shift+V cycles)" aria-label="Markdown view: {viewLabel(viewOf(text))}. Change view">{viewLabel(viewOf(text))}</button>
+      {/if}
     {/if}
     {#if settings.wordWrap}<span class="seg">Wrap</span>{/if}
   </div>

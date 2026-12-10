@@ -36,6 +36,7 @@ import { closeFolder, openFolderDialog, workspace } from "./workspace/workspace.
 import { focusInquire, inquire as inquireState } from "./workspace/inquire.svelte";
 const inquireShowReplace = () => (inquireState.showReplace = true);
 import { absPath, acquireQuery } from "./ipc/workspace";
+import { MD_VIEWS, cycleView, isMarkdown, onViewsChanged, rememberedViews, setView, viewOf } from "./markdown/views.svelte";
 import {
   confirmDeleteSession,
   onSessionChanged,
@@ -83,6 +84,7 @@ export async function persistNow() {
       version: 2,
       session: sessions.activeId,
       recentFiles: tabsState.recentFiles,
+      markdownViews: rememberedViews(),
       layout: { sidebarVisible: layout.sidebarVisible, view: layout.view, zoom: layout.zoom },
       workspace: { recent: workspace.recent },
     }).catch(() => {}),
@@ -90,9 +92,11 @@ export async function persistNow() {
   ]);
 }
 onSessionChanged(() => void persistNow());
+onViewsChanged(() => schedulePersist());
 
 export type SavedState = LegacyState & {
   recentFiles?: string[];
+  markdownViews?: unknown;
   layout?: Partial<typeof layout>;
   workspace?: { root: string | null; recent?: string[]; expanded?: string[] };
 };
@@ -300,6 +304,24 @@ export function pickLanguage() {
     items,
     onPick: (item) => {
       if (item) setLanguage(tab.id, item.id === "::auto" ? null : item.id);
+      focusEditor();
+    },
+  });
+}
+
+/** Markdown view picker (status bar): text, live, split or preview. */
+export function pickMdView() {
+  const tab = activeTab();
+  if (!isMarkdown(tab)) return;
+  const cur = viewOf(tab);
+  openQuickPick({
+    title: "Markdown view",
+    placeholder: "Show this file as…",
+    noun: "views",
+    initialIndex: MD_VIEWS.findIndex((v) => v.id === cur),
+    items: MD_VIEWS.map((v) => ({ id: v.id, label: v.label, detail: v.detail, tag: v.id === cur ? "CURRENT" : undefined })),
+    onPick: (item) => {
+      if (item) setView(tab, item.id as (typeof MD_VIEWS)[number]["id"]);
       focusEditor();
     },
   });
@@ -583,6 +605,27 @@ export function registerCommands() {
     { id: "status.eol", title: "Change End of Line Sequence", category: "File", when: () => !!activeTab()?.loaded, run: pickEol },
     { id: "status.indent", title: "Change Indentation", category: "File", when: () => !!activeTab()?.loaded, run: pickIndent },
     { id: "status.language", title: "Change Language Mode…", category: "File", key: "Ctrl+K M", when: () => !!activeTab()?.loaded, run: pickLanguage },
+    {
+      id: "markdown.cycle",
+      title: "Cycle View (Text, Live, Split, Preview)",
+      category: "Markdown",
+      key: "Ctrl+Shift+V",
+      when: () => isMarkdown(activeTab()),
+      run: () => {
+        cycleView(activeTab()!);
+        focusEditor();
+      },
+    },
+    ...MD_VIEWS.map((v) => ({
+      id: `markdown.${v.id}`,
+      title: `Show ${v.label}`,
+      category: "Markdown",
+      when: () => isMarkdown(activeTab()),
+      run: () => {
+        setView(activeTab()!, v.id);
+        focusEditor();
+      },
+    })),
     { id: "git.notYet", title: "Git", category: "Git", hidden: true, run: notYet("Git", "M6") },
   );
   for (let i = 1; i <= 9; i++) {

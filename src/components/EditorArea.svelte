@@ -2,6 +2,8 @@
   import Editor from "./Editor.svelte";
   import { activeTab, loadTab, saveTab, closeTab } from "../lib/tabs/tabs.svelte";
   import { openFile } from "../lib/ipc/files";
+  import { viewOf } from "../lib/markdown/views.svelte";
+  import type { Component } from "svelte";
   // The full icon drawing (the title bar uses the heavier small one).
   import markUrl from "../assets/mark-full.svg";
 
@@ -9,6 +11,14 @@
 
   const tab = $derived(activeTab());
   const showEditor = $derived(!!tab && tab.loaded && !tab.binary && !tab.error);
+  const view = $derived(viewOf(tab));
+  const withPreview = $derived(showEditor && (view === "split" || view === "preview"));
+
+  // The preview (and the code it pulls in) loads the first time a Markdown preview is shown.
+  let Preview = $state<Component<{ tab: NonNullable<typeof tab>; split: boolean }> | null>(null);
+  $effect(() => {
+    if (withPreview && !Preview) import("./MarkdownPreview.svelte").then((m) => (Preview = m.default));
+  });
 
   async function openBinaryAsText() {
     if (!tab?.path) return;
@@ -34,8 +44,11 @@
     </div>
   {/if}
 
-  <div class="surface" class:hidden={!showEditor}>
-    <Editor {onPainted} />
+  <div class="surface" class:hidden={!showEditor} class:split={withPreview && view === "split"} class:preview-only={withPreview && view === "preview"}>
+    <div class="pane edit"><Editor {onPainted} /></div>
+    {#if withPreview && tab && Preview}
+      <div class="pane view"><Preview {tab} split={view === "split"} /></div>
+    {/if}
   </div>
 
   {#if !tab}
@@ -80,6 +93,20 @@
     position: relative;
     flex: 1;
     min-height: 0;
+  }
+  .surface {
+    display: flex;
+  }
+  .pane {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .split .view {
+    border-left: 1px solid var(--f-chrome-edge);
+  }
+  .preview-only .edit {
+    display: none;
   }
   .surface.hidden {
     visibility: hidden;

@@ -14,6 +14,8 @@ export interface Settings {
   sidebarWidth: number;
   /** Files at or above this many bytes open in large-file mode (no highlighting). */
   largeFileBytes: number;
+  /** How a Markdown file opens the first time: "text", "live", "split" or "preview". */
+  markdownDefaultView: "text" | "live" | "split" | "preview";
 }
 
 export const DEFAULTS: Settings = {
@@ -27,6 +29,7 @@ export const DEFAULTS: Settings = {
   insertSpaces: true,
   sidebarWidth: 256,
   largeFileBytes: 2 * 1024 * 1024,
+  markdownDefaultView: "text",
 };
 
 export const settings: Settings = $state({ ...DEFAULTS });
@@ -44,6 +47,7 @@ function sanitize(s: Partial<Settings>): Partial<Settings> {
     if (k in s && typeof s[k] === typeof DEFAULTS[k]) (out as Record<string, unknown>)[k] = s[k];
   }
   if (out.density && !["compact", "comfortable"].includes(out.density)) delete out.density;
+  if (out.markdownDefaultView && !["text", "live", "split", "preview"].includes(out.markdownDefaultView)) delete out.markdownDefaultView;
   return out;
 }
 

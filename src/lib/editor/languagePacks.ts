@@ -1,4 +1,6 @@
 import type { Extension } from "@codemirror/state";
+import type { LanguageSupport } from "@codemirror/language";
+import { detectLanguage } from "./languages";
 
 /**
  * Language support, loaded on first use with dynamic imports so none of it is in the startup
@@ -13,7 +15,24 @@ const PACKS: Record<string, () => Promise<Extension>> = {
   json: async () => (await import("@codemirror/lang-json")).json(),
   jsonc: async () => (await import("@codemirror/lang-json")).json(),
   rust: async () => (await import("@codemirror/lang-rust")).rust(),
-  markdown: async () => (await import("@codemirror/lang-markdown")).markdown(),
+  // GitHub-flavoured (tables, task lists, strikethrough); fenced code uses the packs below, lazily.
+  markdown: async () => {
+    const [{ markdown, markdownLanguage }, { LanguageDescription }] = await Promise.all([import("@codemirror/lang-markdown"), import("@codemirror/language")]);
+    const descs = new Map<string, ReturnType<typeof LanguageDescription.of>>();
+    return markdown({
+      base: markdownLanguage,
+      codeLanguages: (info) => {
+        const id = codeLanguageId(info);
+        if (!id || id === "markdown") return null;
+        let d = descs.get(id);
+        if (!d) {
+          d = LanguageDescription.of({ name: id, load: () => loadLanguageSupport(id).then((x) => x ?? Promise.reject(new Error(`no pack for ${id}`))) });
+          descs.set(id, d);
+        }
+        return d;
+      },
+    });
+  },
   css: async () => (await import("@codemirror/lang-css")).css(),
   scss: async () => (await import("@codemirror/lang-css")).css(),
   less: async () => (await import("@codemirror/lang-css")).css(),
@@ -62,4 +81,32 @@ export function loadLanguage(id: string): Promise<Extension | null> {
     cache.set(id, p);
   }
   return p;
+}
+
+const INFO_ALIASES: Record<string, string> = {
+  js: "javascript", node: "javascript", ts: "typescript", py: "python", py3: "python", rs: "rust",
+  cs: "csharp", "c#": "csharp", "c++": "cpp", rb: "ruby", sh: "shell", bash: "shell", zsh: "shell",
+  console: "shell", shellsession: "shell", ps: "powershell", ps1: "powershell", pwsh: "powershell",
+  yml: "yaml", md: "markdown", htm: "html", svg: "xml", golang: "go", docker: "dockerfile",
+  patch: "diff", cfg: "ini", conf: "ini", jsonc: "jsonc", json5: "jsonc",
+};
+
+/** The pack id for a fenced code block's info string (`ts`, `python`, `c++ {.line-numbers}`). */
+export function codeLanguageId(info: string): string | null {
+  const word = info.trim().split(/[\s{,]/)[0].toLowerCase();
+  if (!word) return null;
+  if (PACKS[word]) return word;
+  if (INFO_ALIASES[word]) return INFO_ALIASES[word];
+  const byExt = detectLanguage(`x.${word}`).id;
+  return PACKS[byExt] ? byExt : null;
+}
+
+/** Like `loadLanguage`, but always a LanguageSupport (legacy stream modes get wrapped). */
+export async function loadLanguageSupport(id: string): Promise<LanguageSupport | null> {
+  const ext = await loadLanguage(id);
+  if (!ext) return null;
+  const { LanguageSupport, Language } = await import("@codemirror/language");
+  if (ext instanceof LanguageSupport) return ext;
+  if (ext instanceof Language) return new LanguageSupport(ext);
+  return null;
 }

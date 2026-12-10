@@ -24,6 +24,8 @@ export const wrapC = new Compartment();
 export const indentC = new Compartment();
 export const readOnlyC = new Compartment();
 export const languageC = new Compartment();
+/** Markdown live view (decorations); empty in every other view. */
+export const liveC = new Compartment();
 
 export const EOL_STR: Record<Eol, string> = { lf: "\n", crlf: "\r\n", cr: "\r" };
 
@@ -113,6 +115,7 @@ export function createDocState(text: string, opts: DocOptions, hooks: EditorHook
       featuresC.of(features(opts.large)),
       highlightC.of(highlightExt(opts.large)),
       languageC.of([]),
+      liveC.of([]),
       wrapC.of(wrapExt(opts.wrap && !opts.large)),
       indentC.of(indentExt(opts.tabSize, opts.insertSpaces)),
       readOnlyC.of(EditorState.readOnly.of(opts.readonly)),

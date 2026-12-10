@@ -55,7 +55,11 @@ export interface Tab {
   languageManual?: boolean;
   /** Untitled tabs are notes: their text lives in `<data>/notes/<noteId>.txt` until saved as a file. */
   noteId: string | null;
+  /** Markdown only: text, live (rendered while editing), split (editor and preview) or preview. */
+  mdView: MdView | null;
 }
+
+export type MdView = "text" | "live" | "split" | "preview";
 
 /** CodeMirror states and the document as last loaded/saved live outside Svelte's reactivity. */
 const docStates = new Map<string, EditorState>();
@@ -75,6 +79,13 @@ export const tabsState = $state({
   mru: [] as string[],
   recentFiles: [] as string[],
 });
+
+/** Every edit to any tab's document (the Markdown preview re-renders from it). */
+const docListeners = new Set<(id: string, state: EditorState) => void>();
+export function onDocEdited(fn: (id: string, state: EditorState) => void) {
+  docListeners.add(fn);
+  return () => docListeners.delete(fn);
+}
 
 /** Notifies the editor view that the active document must be (re)installed. */
 type Listener = (tab: Tab | null) => void;
@@ -141,6 +152,7 @@ function blankTab(partial: Partial<Tab>): Tab {
     insertSpaces: settings.insertSpaces,
     tabSize: settings.tabSize,
     noteId: null,
+    mdView: null,
     ...languageFields(partial.path ?? null),
     ...partial,
   };
@@ -157,6 +169,7 @@ function hooksFor(id: string): EditorHooks {
       const dirty = changed || tab.metaChanged;
       if (tab.dirty !== dirty) tab.dirty = dirty;
       scheduleStash(id);
+      for (const fn of docListeners) fn(id, state);
       // Untitled documents follow their first line (`#!/bin/bash`, `<?xml`), as in VS Code.
       if (!tab.path && !tab.languageManual) {
         const l = detectLanguage(null, state.doc.line(1).text);

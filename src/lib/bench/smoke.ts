@@ -5,7 +5,8 @@
  * the bytes on disk. Loaded with a dynamic import so it never touches the startup chunk.
  */
 import { editorRef } from "../app.svelte";
-import { copyFile } from "../ipc/files";
+import { copyFile, saveFile } from "../ipc/files";
+import { setView } from "../markdown/views.svelte";
 import { activeTab, getDocState, openPath, retargetTabs, saveTab, saveWithEncoding, setEol, tabsState, type Tab } from "../tabs/tabs.svelte";
 import { openFolder, workspace } from "../workspace/workspace.svelte";
 import { inquire, results, runSearch } from "../workspace/inquire.svelte";
@@ -193,6 +194,63 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
     updateSettings({ theme: "system" });
     await setActiveTheme();
     check(!themeNames().includes(name), "removed theme still listed");
+  });
+
+  /* ---- M5: Markdown ---- */
+  // Byte-identical round trip: each fixture is opened, shown live with the cursor visiting every
+  // line (each line's syntax is revealed and hidden again), a task ticked and unticked, shown
+  // split and as a preview, then its text is encoded back exactly as Save would write it, to
+  // `<name>.out`. The runner compares those bytes with the original file.
+  for (const name of ["md-lists.md", "md-crlf-bom.md", "md-tables.md", "md-mixed.md", "md-notrail.md"]) {
+    await step(`markdown-roundtrip ${name}`, async () => {
+      const tab = await open(dir, name);
+      check(tab.languageId === "markdown", `language was ${tab.languageId}`);
+      setView(tab, "live");
+      await until(() => !!editorRef.view?.dom.classList.contains("cm-md-live"), "the live view");
+      const view = editorRef.view!;
+      for (let n = 1; n <= view.state.doc.lines; n++) {
+        view.dispatch({ selection: { anchor: view.state.doc.line(n).from }, scrollIntoView: true });
+        await frame();
+      }
+      const task = view.state.sliceDoc().search(/\[ \]/);
+      if (task >= 0) {
+        // Through the same function a checkbox click uses, then back.
+        const box = view.state.doc.lineAt(task);
+        view.dispatch({ selection: { anchor: box.to } });
+        await frame();
+        const live = await import("../editor/markdownLive");
+        live.toggleTaskAt(view, task);
+        check(view.state.sliceDoc(task, task + 3) === "[x]", "task did not tick");
+        live.toggleTaskAt(view, task);
+      }
+      for (const v of ["split", "preview"] as const) {
+        setView(tab, v);
+        await until(() => !!document.querySelector(".preview")?.shadowRoot?.querySelector("article")?.childElementCount, `the ${v} to render`);
+      }
+      setView(tab, "text");
+      check(!tab.dirty, "viewing the file marked it unsaved");
+      await saveFile(`${dir}\\${name}.out`, getDocState(tab.id)!.sliceDoc(), tab.encoding, tab.bom);
+    });
+  }
+
+  await step("markdown-preview-sanitised-and-linked", async () => {
+    const tab = await open(dir, "md-mixed.md");
+    setView(tab, "preview");
+    let article: Element | null | undefined = null;
+    await until(() => !!(article = document.querySelector(".preview")?.shadowRoot?.querySelector("article"))?.childElementCount, "the preview");
+    // Checked on elements, not text: `[bad](javascript:…)` inside a raw HTML block is harmless text.
+    const els = [...article!.querySelectorAll("*")];
+    check(!article!.querySelector("script"), "a script element reached the preview");
+    const handler = els.find((el) => [...el.attributes].some((a) => a.name.startsWith("on")));
+    check(!handler, `an event handler reached the preview: ${handler?.outerHTML}`);
+    const jsLink = els.find((el) => /^\s*javascript:/i.test(el.getAttribute("href") ?? el.getAttribute("src") ?? ""));
+    check(!jsLink, `a javascript: URL reached the preview: ${jsLink?.outerHTML}`);
+    check(!!article!.querySelector("input[type=checkbox]"), "task checkbox missing");
+    check(!!article!.querySelector("pre code span"), "code block was not highlighted");
+    check(!!article!.querySelector("table td"), "table missing");
+    check(!!article!.querySelector("img[src^='http://asset.localhost']"), "local image did not go through the asset protocol");
+    check(!article!.querySelector("img[src^='https://']"), "a remote image would have been fetched");
+    setView(tab, "text");
   });
 
   return { steps };

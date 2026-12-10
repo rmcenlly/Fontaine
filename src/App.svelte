@@ -15,6 +15,7 @@
   import { layout, loadAppState, persistNow, requestQuit, schedulePersist } from "./lib/app.svelte";
   import { handleExternalChange, openPath, restoreTabs, savedHooks, setRecentFiles, tabsState } from "./lib/tabs/tabs.svelte";
   import { initSessions } from "./lib/sessions/sessions.svelte";
+  import { restoreRememberedViews } from "./lib/markdown/views.svelte";
   import { appReady, benchConfig, benchReport, launchPaths, onFileChanged, onLaunch, quit, basename, takePendingLaunches, type Launch } from "./lib/ipc/files";
   import { settings, reloadSettings } from "./lib/settings.svelte";
   import { applyTheme, reloadColorOverrides } from "./lib/theme/runtime.svelte";
@@ -128,6 +129,7 @@
         if (saved?.layout) Object.assign(layout, saved.layout);
         if (saved?.workspace?.recent) workspace.recent = saved.workspace.recent;
         setRecentFiles(saved?.recentFiles ?? []);
+        restoreRememberedViews(saved?.markdownViews);
         // The active session holds the tabs (notes and unsaved changes included) and the folder.
         const session = await initSessions(saved);
         savedWorkspace = session.workspace;

@@ -6,6 +6,7 @@ mod fs;
 mod inquire;
 mod jobs;
 mod launch;
+mod markdown;
 mod state;
 mod store;
 mod theme;
@@ -88,6 +89,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_ready,
             launch::launch_paths,
+            markdown::markdown_render,
+            markdown::preview_allow_dir,
+            markdown::open_external,
             launch::launch_take_pending,
             quit,
             fs::open_file,

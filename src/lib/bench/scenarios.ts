@@ -151,5 +151,11 @@ export async function shot(view: string, dir: string, files: string[]) {
     await pickTheme();
   } else if (view === "language") {
     pickLanguage();
+  } else if (view.startsWith("md-")) {
+    // md-live, md-split, md-preview: the active (last opened) Markdown file in that view.
+    const { setView } = await import("../markdown/views.svelte");
+    const { activeTab } = await import("../tabs/tabs.svelte");
+    const tab = activeTab();
+    if (tab) setView(tab, view.slice(3) as "live" | "split" | "preview");
   }
 }

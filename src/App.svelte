@@ -13,7 +13,8 @@
   import { handleKey } from "./lib/commands/registry.svelte";
   import { dialog, quickPick } from "./lib/ui/overlays.svelte";
   import { layout, loadAppState, persistNow, requestQuit, schedulePersist } from "./lib/app.svelte";
-  import { handleExternalChange, openPath, restoreTabs, savedHooks, tabsState } from "./lib/tabs/tabs.svelte";
+  import { handleExternalChange, openPath, restoreTabs, savedHooks, setRecentFiles, tabsState } from "./lib/tabs/tabs.svelte";
+  import { initSessions } from "./lib/sessions/sessions.svelte";
   import { appReady, benchConfig, benchReport, launchPaths, onFileChanged, onLaunch, quit, basename, takePendingLaunches, type Launch } from "./lib/ipc/files";
   import { settings, reloadSettings } from "./lib/settings.svelte";
   import { applyTheme, reloadColorOverrides } from "./lib/theme/runtime.svelte";
@@ -42,9 +43,16 @@
     handleKey(e);
   }
 
+  /** Restart test phases: they run after the normal startup restore, not instead of it. */
+  let afterRestore: { phase: "write" | "verify"; dir: string } | null = null;
+
   async function runBench() {
     const cfg = await benchConfig().catch(() => null);
     if (!cfg) return false;
+    if ((cfg.scenario === "hotexit-write" || cfg.scenario === "hotexit-verify") && cfg.workspace) {
+      afterRestore = { phase: cfg.scenario.slice(8) as "write" | "verify", dir: cfg.workspace };
+      return false;
+    }
     if (cfg.scenario === "open-large" && cfg.file) {
       const t0 = performance.now();
       const painted = new Promise<string>((r) => firstPaintWaiters.push(r));
@@ -113,14 +121,17 @@
 
     (async () => {
       const bench = await runBench();
-      let savedWorkspace: { root: string | null; recent?: string[]; expanded?: string[] } | undefined;
+      let savedWorkspace: { root: string | null; expanded: string[] } | undefined;
       let launch: Launch | null = null;
       if (!bench) {
         const saved = await loadAppState();
         if (saved?.layout) Object.assign(layout, saved.layout);
-        savedWorkspace = saved?.workspace;
-        if (savedWorkspace?.recent) workspace.recent = savedWorkspace.recent;
-        await restoreTabs(saved);
+        if (saved?.workspace?.recent) workspace.recent = saved.workspace.recent;
+        setRecentFiles(saved?.recentFiles ?? []);
+        // The active session holds the tabs (notes and unsaved changes included) and the folder.
+        const session = await initSessions(saved);
+        savedWorkspace = session.workspace;
+        await restoreTabs(session);
         launch = await launchPaths().catch(() => null);
         // Hand-offs that arrived while this window was starting (several files opened from
         // Explorer at once): taken only now, so the restore above can't reorder or replace them.
@@ -145,6 +156,10 @@
           }, 0),
         );
       }
+      if (afterRestore) {
+        const { hotExitScenario } = await import("./lib/bench/hotexit");
+        await hotExitScenario(afterRestore.phase, afterRestore.dir, benchReport);
+      }
     })();
 
     onFileChanged((e) => handleExternalChange(e.path, e.removed)).then((u) => unlisteners.push(u));
@@ -162,7 +177,7 @@
 
   // Persist open tabs, active tab and layout whenever they change.
   $effect(() => {
-    void tabsState.tabs.map((t) => [t.path, t.pinned]);
+    void tabsState.tabs.map((t) => [t.path, t.pinned, t.dirty, t.noteId]);
     void tabsState.activeId;
     void layout.sidebarVisible;
     void layout.view;

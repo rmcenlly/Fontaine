@@ -10,6 +10,7 @@
     "test": "vitest run",
     "smoke": "pwsh -NoProfile -File scripts/test/smoke.ps1",
     "test:shell": "pwsh -NoProfile -File scripts/test/shell.ps1",
+    "test:restart": "pwsh -NoProfile -File scripts/test/restart.ps1",
     "bench": "pwsh -NoProfile -File scripts/bench/bench.ps1",
     "tauri": "tauri"
   },

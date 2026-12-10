@@ -7,6 +7,7 @@ mod inquire;
 mod jobs;
 mod launch;
 mod state;
+mod store;
 mod theme;
 mod workspace;
 
@@ -112,6 +113,10 @@ pub fn run() {
             inquire::inquire_search,
             inquire::inquire_replace_preview,
             inquire::inquire_replace,
+            store::store_read,
+            store::store_write,
+            store::store_delete,
+            store::store_list,
             theme::theme_load,
             theme::theme_import,
             theme::theme_list,

@@ -17,6 +17,7 @@ import { detectIndent } from "../editor/indent";
 import { detectLanguage, languageLabel } from "../editor/languages";
 import { settings } from "../settings.svelte";
 import { confirmDialog, notify } from "../ui/overlays.svelte";
+import { backupName, newStoreId, storeDelete, storeRead, storeWrite } from "../ipc/store";
 
 export interface Tab {
   id: string;
@@ -52,6 +53,8 @@ export interface Tab {
   languageId: string;
   /** Set by Change Language Mode; detection then leaves the language alone. */
   languageManual?: boolean;
+  /** Untitled tabs are notes: their text lives in `<data>/notes/<noteId>.txt` until saved as a file. */
+  noteId: string | null;
 }
 
 /** CodeMirror states and the document as last loaded/saved live outside Svelte's reactivity. */
@@ -137,6 +140,7 @@ function blankTab(partial: Partial<Tab>): Tab {
     selectedChars: 0,
     insertSpaces: settings.insertSpaces,
     tabSize: settings.tabSize,
+    noteId: null,
     ...languageFields(partial.path ?? null),
     ...partial,
   };
@@ -152,6 +156,7 @@ function hooksFor(id: string): EditorHooks {
       const changed = !clean || clean.length !== state.doc.length || !clean.eq(state.doc);
       const dirty = changed || tab.metaChanged;
       if (tab.dirty !== dirty) tab.dirty = dirty;
+      scheduleStash(id);
       // Untitled documents follow their first line (`#!/bin/bash`, `<?xml`), as in VS Code.
       if (!tab.path && !tab.languageManual) {
         const l = detectLanguage(null, state.doc.line(1).text);
@@ -171,6 +176,140 @@ function hooksFor(id: string): EditorHooks {
   };
 }
 
+/* ---------- Notes and hot-exit backups ---------- */
+
+/**
+ * Unsaved work is stashed in the app data folder a moment after each edit, so quitting never has
+ * to ask: a note's text goes to `notes/<noteId>.txt`; a dirty file's text, encoding and line
+ * endings go to `backups/<hash of path>.json`, with the disk mtime and size it was based on.
+ */
+interface Backup {
+  version: 1;
+  path: string;
+  text: string;
+  encoding: string;
+  bom: boolean;
+  eol: Eol;
+  baseMtime: number;
+  baseSize: number;
+}
+
+/** Tab ids whose backup file exists on disk (so turning clean deletes it). */
+const backedUp = new Set<string>();
+/** Tab ids restored from a session: their first load looks for a backup. */
+const restoreBackups = new Set<string>();
+const stashTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const stashing = new Map<string, Promise<void>>();
+
+function scheduleStash(id: string) {
+  clearTimeout(stashTimers.get(id));
+  const large = getTab(id)?.large;
+  stashTimers.set(id, setTimeout(() => void runStash(id), large ? 2000 : 500));
+}
+
+function runStash(id: string): Promise<void> {
+  clearTimeout(stashTimers.get(id));
+  stashTimers.delete(id);
+  // Chain per tab so an older write can never land after a newer one.
+  const next = (stashing.get(id) ?? Promise.resolve()).then(() => stashNow(id)).catch(() => {});
+  stashing.set(id, next);
+  return next;
+}
+
+async function stashNow(id: string) {
+  const tab = getTab(id);
+  const state = docStates.get(id);
+  if (!tab || !state || !tab.loaded) return;
+  if (!tab.path) {
+    if (tab.noteId) await storeWrite("notes", tab.noteId, state.sliceDoc());
+    return;
+  }
+  const name = backupName(tab.path);
+  if (!tab.dirty) {
+    if (backedUp.delete(id)) await storeDelete("backups", name);
+    return;
+  }
+  const b: Backup = {
+    version: 1,
+    path: tab.path,
+    text: state.sliceDoc(),
+    encoding: tab.encoding,
+    bom: tab.bom,
+    eol: tab.eol,
+    baseMtime: tab.diskMtime,
+    baseSize: tab.size,
+  };
+  await storeWrite("backups", name, JSON.stringify(b));
+  backedUp.add(id);
+}
+
+/** Writes every pending note and backup now (before quitting or switching sessions). */
+export async function flushStashes() {
+  await Promise.all([...stashTimers.keys()].map(runStash));
+  await Promise.all(stashing.values());
+}
+
+async function readBackup(path: string): Promise<Backup | null> {
+  const raw = await storeRead("backups", backupName(path)).catch(() => null);
+  if (!raw) return null;
+  try {
+    const b = JSON.parse(raw) as Backup;
+    return b.version === 1 && samePath(b.path, path) && typeof b.text === "string" ? b : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Puts a backup's text over the disk text (`meta`), or over nothing when the file is gone. */
+function applyBackup(t: Tab, b: Backup, meta: FileMeta | null) {
+  const id = t.id;
+  const prev = docStates.get(id);
+  t.encoding = b.encoding;
+  t.bom = b.bom;
+  t.eol = b.eol;
+  t.mixedEol = false;
+  t.error = null;
+  if (!meta) {
+    t.conflict = "deleted";
+    t.diskMtime = 0;
+    t.size = 0;
+    cleanDocs.set(id, Text.empty);
+  } else {
+    t.metaChanged = b.encoding !== meta.encoding || b.bom !== meta.bom || b.eol !== meta.eol;
+    t.conflict = meta.mtimeMs !== b.baseMtime || meta.size !== b.baseSize ? "changed" : "none";
+  }
+  const state = createDocState(b.text, docOptions(t), hooksFor(id));
+  docStates.set(id, state);
+  const clean = cleanDocs.get(id);
+  t.dirty = t.metaChanged || !clean || !clean.eq(state.doc);
+  t.loaded = true;
+  t.loading = false;
+  backedUp.add(id);
+  if (prev) {
+    // Keep the restored cursor that was waiting for this load.
+    const head = Math.min(prev.selection.main.head, state.doc.length);
+    if (!pendingRestore.has(id)) pendingRestore.set(id, { anchor: head, head, scrollTop: scrollTops.get(id) ?? 0 });
+  }
+  if (!t.dirty) scheduleStash(id); // identical to disk after all: drop the backup
+  if (tabsState.activeId === id) emitActive();
+}
+
+/** Deletes a tab's stashed text: its note, or its backup. The user chose to discard it. */
+function discardStash(tab: Tab) {
+  clearTimeout(stashTimers.get(tab.id));
+  stashTimers.delete(tab.id);
+  const wait = stashing.get(tab.id) ?? Promise.resolve();
+  stashing.delete(tab.id);
+  const hadBackup = backedUp.delete(tab.id);
+  const path = tab.path;
+  const noteId = tab.noteId;
+  void wait.then(() => {
+    if (noteId) return storeDelete("notes", noteId);
+    if (path && (hadBackup || restoreBackups.has(tab.id))) return storeDelete("backups", backupName(path));
+  }).catch(() => {});
+  restoreBackups.delete(tab.id);
+}
+
 /* ---------- Opening ---------- */
 
 function nextUntitledNo(): number {
@@ -182,12 +321,18 @@ function nextUntitledNo(): number {
 
 export function newUntitled(text = "") {
   const no = nextUntitledNo();
-  const tab = blankTab({ title: `Untitled-${no}`, untitledNo: no, loaded: true, eol: "crlf" });
+  const tab = blankTab({ title: `Untitled-${no}`, untitledNo: no, loaded: true, eol: "crlf", noteId: newStoreId("n") });
   docStates.set(tab.id, createDocState(text, docOptions(tab), hooksFor(tab.id)));
   cleanDocs.set(tab.id, Text.empty);
   insertTab(tab);
+  const t = getTab(tab.id)!;
+  if (text) {
+    // Starting text never passes through onDocChanged: mark and stash it here.
+    t.dirty = true;
+    scheduleStash(t.id);
+  }
   activate(tab.id);
-  return tab;
+  return t;
 }
 
 function docOptions(tab: Tab) {
@@ -248,13 +393,24 @@ function applyMeta(tab: Tab, meta: FileMeta) {
   tab.large = meta.size >= settings.largeFileBytes || meta.maxLineLen > 20000;
 }
 
-/** Loads (or reloads) a file-backed tab's content from disk. */
+/** Loads (or reloads) a tab's content: a file from disk, or a note from the notes folder. */
 export async function loadTab(id: string, opts: { encoding?: string; keepView?: boolean } = {}) {
   const tab = getTab(id);
-  if (!tab?.path) return;
+  if (!tab) return;
+  if (!tab.path) return loadNote(tab);
   tab.loading = true;
+  // A tab restored after a hot exit may have unsaved edits waiting in a backup.
+  const backup = restoreBackups.delete(id) ? await readBackup(tab.path) : null;
   try {
-    const { meta, text } = await openFile(tab.path, { encoding: opts.encoding });
+    let disk: Awaited<ReturnType<typeof openFile>>;
+    try {
+      disk = await openFile(tab.path, { encoding: opts.encoding });
+    } catch (e) {
+      // The file is gone, but its unsaved text survived: show it, flagged as deleted.
+      if (backup && getTab(id)) return applyBackup(getTab(id)!, backup, null);
+      throw e;
+    }
+    const { meta, text } = disk;
     const t = getTab(id);
     if (!t) return;
     applyMeta(t, meta);
@@ -282,6 +438,8 @@ export async function loadTab(id: string, opts: { encoding?: string; keepView?: 
     t.dirty = false;
     t.loaded = true;
     watchFile(t.path!).catch(() => {});
+    if (backup) applyBackup(t, backup, meta);
+    else if (backedUp.has(id)) scheduleStash(id); // reloaded from disk: the old backup is stale
   } catch (e) {
     const t = getTab(id);
     if (t) {
@@ -295,12 +453,27 @@ export async function loadTab(id: string, opts: { encoding?: string; keepView?: 
   }
 }
 
+async function loadNote(tab: Tab) {
+  const id = tab.id;
+  tab.loading = true;
+  const text = tab.noteId ? ((await storeRead("notes", tab.noteId).catch(() => null)) ?? "") : "";
+  const t = getTab(id);
+  if (!t) return;
+  if (!t.languageManual) Object.assign(t, languageFields(null, firstLine(text)));
+  docStates.set(id, createDocState(text, docOptions(t), hooksFor(id)));
+  cleanDocs.set(id, Text.empty);
+  t.dirty = text.length > 0;
+  t.loaded = true;
+  t.loading = false;
+  if (tabsState.activeId === id) emitActive();
+}
+
 export async function activate(id: string) {
   const tab = getTab(id);
   if (!tab) return;
   tabsState.activeId = id;
   tabsState.mru = [id, ...tabsState.mru.filter((x) => x !== id)];
-  if (!tab.loaded && !tab.loading && tab.path) {
+  if (!tab.loaded && !tab.loading) {
     emitActive();
     await loadTab(id);
   } else {
@@ -337,6 +510,7 @@ async function writeTab(tab: Tab, path: string, sourcePath: string | null): Prom
     tab.metaChanged = false;
     tab.conflict = "none";
     if (tab.mixedEol) tab.mixedEol = false;
+    if (backedUp.has(tab.id)) void runStash(tab.id);
     for (const fn of savedHooks) fn(path);
     return true;
   } catch (e) {
@@ -398,6 +572,10 @@ export async function saveTabAs(id: string): Promise<boolean> {
   if (!ok) return false;
   if (!samePath(source, target)) {
     if (source) unwatchFile(source).catch(() => {});
+    if (tab.noteId) {
+      discardStash(tab);
+      tab.noteId = null;
+    }
     tab.path = target;
     tab.title = basename(target);
     if (!tab.languageManual) Object.assign(tab, languageFields(target));
@@ -428,9 +606,19 @@ async function confirmDiscard(tabs: Tab[]): Promise<"save" | "discard" | "cancel
   return choice as "save" | "discard" | "cancel";
 }
 
-function removeTab(id: string) {
+/** Removes a tab. `discard` also deletes its note or backup; a session switch keeps them. */
+function removeTab(id: string, discard = true) {
   const tab = getTab(id);
-  if (tab?.path) unwatchFile(tab.path).catch(() => {});
+  if (!tab) return;
+  if (discard) discardStash(tab);
+  else {
+    clearTimeout(stashTimers.get(id));
+    stashTimers.delete(id);
+    stashing.delete(id);
+    backedUp.delete(id);
+    restoreBackups.delete(id);
+  }
+  if (tab.path) unwatchFile(tab.path).catch(() => {});
   const idx = tabsState.tabs.findIndex((t) => t.id === id);
   tabsState.tabs.splice(idx, 1);
   tabsState.mru = tabsState.mru.filter((x) => x !== id);
@@ -446,7 +634,16 @@ function removeTab(id: string) {
   }
 }
 
+/** Restored tabs that were never shown may hold unsaved text: load them before asking. */
+async function loadForClose(ids: string[]) {
+  for (const id of ids) {
+    const t = getTab(id);
+    if (t && !t.loaded && (t.dirty || restoreBackups.has(id))) await loadTab(id);
+  }
+}
+
 export async function closeTab(id: string): Promise<boolean> {
+  await loadForClose([id]);
   const tab = getTab(id);
   if (!tab) return true;
   if (tab.dirty) {
@@ -459,6 +656,7 @@ export async function closeTab(id: string): Promise<boolean> {
 }
 
 export async function closeMany(ids: string[]): Promise<boolean> {
+  await loadForClose(ids);
   const dirty = ids.map(getTab).filter((t): t is Tab => !!t && t.dirty);
   if (dirty.length) {
     const c = await confirmDiscard(dirty);
@@ -534,6 +732,7 @@ export function saveWithEncoding(id: string, encoding: string, bom: boolean) {
   tab.bom = bom;
   tab.metaChanged = true;
   tab.dirty = true;
+  scheduleStash(id);
 }
 
 /** Changes the line separator. Applies on save; the whole document is written with it. */
@@ -544,6 +743,7 @@ export function setEol(id: string, eol: Eol, view?: { dispatch: (tr: object) => 
   tab.eol = eol;
   tab.metaChanged = true;
   tab.dirty = true;
+  scheduleStash(id);
   const effects = lineSepC.reconfigure(EditorState.lineSeparator.of(EOL_STR[eol]));
   if (view && id === tabsState.activeId) view.dispatch({ effects });
   else docStates.set(id, state.update({ effects }).state);
@@ -586,44 +786,83 @@ export function dirtyTabs(): Tab[] {
 
 /* ---------- Persistence ---------- */
 
+/** A tab in a session file: a file (`path`) or a note (`note`, its id in the notes folder). */
 export interface PersistedTab {
-  path: string;
+  path?: string;
+  note?: string;
+  untitledNo?: number;
   pinned: boolean;
+  /** Had unsaved text (a note with content, or a file with a backup) when last saved. */
+  dirty?: boolean;
   anchor: number;
   head: number;
   scrollTop: number;
 }
 
-export function snapshotTabs(): { tabs: PersistedTab[]; activePath: string | null; recentFiles: string[] } {
+export interface TabsSnapshot {
+  tabs: PersistedTab[];
+  activeIndex: number;
+}
+
+export function snapshotTabs(): TabsSnapshot {
   const tabs: PersistedTab[] = [];
+  let activeIndex = 0;
   for (const t of tabsState.tabs) {
-    if (!t.path) continue; // untitled notes persist in M4
+    if (!t.path && !t.noteId) continue;
     const s = docStates.get(t.id);
     const r = pendingRestore.get(t.id);
+    if (t.id === tabsState.activeId) activeIndex = tabs.length;
     tabs.push({
-      path: t.path,
+      ...(t.path ? { path: t.path } : { note: t.noteId!, untitledNo: t.untitledNo }),
       pinned: t.pinned,
+      // An unloaded restored tab keeps the flag it was restored with.
+      dirty: t.dirty || undefined,
       anchor: s?.selection.main.anchor ?? r?.anchor ?? 0,
       head: s?.selection.main.head ?? r?.head ?? 0,
       scrollTop: scrollTops.get(t.id) ?? r?.scrollTop ?? 0,
     });
   }
-  return { tabs, activePath: activeTab()?.path ?? null, recentFiles: tabsState.recentFiles };
+  return { tabs, activeIndex };
 }
 
-export async function restoreTabs(saved: { tabs?: PersistedTab[]; activePath?: string | null; recentFiles?: string[] } | null) {
+/**
+ * Recreates a session's tabs. Only the active one loads now; the rest load when first shown,
+ * which is what keeps restarts and session switches instant whatever the tab count.
+ * (`activePath` is the pre-sessions state format.)
+ */
+export async function restoreTabs(saved: (Partial<TabsSnapshot> & { activePath?: string | null }) | null) {
   if (!saved) return;
-  tabsState.recentFiles = (saved.recentFiles ?? []).slice(0, 30);
   for (const p of saved.tabs ?? []) {
-    const tab = blankTab({ path: p.path, title: basename(p.path), pinned: p.pinned });
+    let tab: Tab;
+    if (p.path) {
+      tab = blankTab({ path: p.path, title: basename(p.path), pinned: p.pinned, dirty: !!p.dirty });
+      restoreBackups.add(tab.id);
+    } else if (p.note) {
+      const no = p.untitledNo && !tabsState.tabs.some((t) => !t.path && t.untitledNo === p.untitledNo) ? p.untitledNo : nextUntitledNo();
+      tab = blankTab({ title: `Untitled-${no}`, untitledNo: no, eol: "crlf", noteId: p.note, pinned: p.pinned, dirty: !!p.dirty });
+    } else continue;
     tabsState.tabs.push(tab);
     pendingRestore.set(tab.id, { anchor: p.anchor, head: p.head, scrollTop: p.scrollTop });
   }
-  const active = tabsState.tabs.find((t) => samePath(t.path, saved.activePath)) ?? tabsState.tabs[0];
+  const byPath = saved.activePath ? tabsState.tabs.find((t) => samePath(t.path, saved.activePath)) : undefined;
+  const active = byPath ?? tabsState.tabs[saved.activeIndex ?? 0] ?? tabsState.tabs[0];
   if (active) {
     tabsState.mru = [active.id, ...tabsState.tabs.filter((t) => t.id !== active.id).map((t) => t.id)];
     await activate(active.id);
   }
+}
+
+/** Removes every tab without asking and without deleting notes or backups (session switch). */
+export function dropAllTabs() {
+  tabsState.activeId = null; // so removing the active tab doesn't load the next one
+  for (const t of [...tabsState.tabs]) removeTab(t.id, false);
+  tabsState.activeId = null;
+  tabsState.mru = [];
+  emitActive();
+}
+
+export function setRecentFiles(list: string[]) {
+  tabsState.recentFiles = list.slice(0, 30);
 }
 
 /** After a rename or move in the explorer: point tabs at the new path (a folder moves its files). */
@@ -635,6 +874,11 @@ export function retargetTabs(from: string, to: string) {
     if (p !== f && !p.startsWith(f + "\\")) continue;
     const next = to + t.path.slice(from.length);
     unwatchFile(t.path).catch(() => {});
+    // A backup is keyed by path: move it with the file.
+    if (backedUp.delete(t.id)) {
+      storeDelete("backups", backupName(t.path)).catch(() => {});
+      scheduleStash(t.id);
+    }
     t.path = next;
     t.title = basename(next);
     if (!t.languageManual) Object.assign(t, languageFields(next));

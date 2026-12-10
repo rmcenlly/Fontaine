@@ -128,6 +128,18 @@ export async function shot(view: string, dir: string, files: string[]) {
   for (const f of files) await openPath(absPath(workspace.root!, f));
   layout.sidebarVisible = true;
   layout.view = view === "inquire" ? "inquire" : "explorer";
+  if (view === "sessions") {
+    // Run with FONTAINE_DATA_DIR set: this writes sessions and notes to the profile.
+    const ss = await import("../sessions/sessions.svelte");
+    const { newUntitled } = await import("../tabs/tabs.svelte");
+    await ss.initSessions(null);
+    await ss.saveSessionAs("Fontaine M4");
+    await ss.newSession("Scratch");
+    newUntitled("shopping: coffee, paper");
+    const m4 = ss.sessions.list.find((x) => x.name === "Fontaine M4")!;
+    await ss.switchSession(m4.id);
+    layout.view = "sessions";
+  }
   await frame();
   if (view === "inquire") {
     inquire.pattern = "workspace.root";

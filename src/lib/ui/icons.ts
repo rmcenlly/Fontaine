@@ -17,12 +17,15 @@ import {
   FolderOpen,
   FolderPlus,
   Minus,
+  Pencil,
   Pin,
+  Plus,
   RefreshCw,
   Regex,
   ReplaceAll,
   Search,
   SlidersHorizontal,
+  Trash2,
   Square,
   WholeWord,
   X,
@@ -88,6 +91,9 @@ export const icons = {
   regex: Regex,
   replaceAll: ReplaceAll,
   more: Ellipsis,
+  plus: Plus,
+  rename: Pencil,
+  trash: Trash2,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof icons;

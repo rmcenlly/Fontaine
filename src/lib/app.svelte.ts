@@ -10,7 +10,7 @@ import {
   closeAll,
   closeTab,
   cycle,
-  dirtyTabs,
+  flushStashes,
   newUntitled,
   openPath,
   openWithDialog,
@@ -22,7 +22,6 @@ import {
   setEol,
   setIndent,
   setLanguage,
-  snapshotTabs,
   tabsState,
   togglePin,
   type Tab,
@@ -32,12 +31,22 @@ import { settings, updateSettings } from "./settings.svelte";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { allLanguages, detectLanguage, languageHint } from "./editor/languages";
 import { activeThemeName, importedThemes, importThemeFile, refreshImportedThemes, removeImportedTheme, setActiveTheme, themeList, type ThemeSource } from "./theme/runtime.svelte";
-import { closeQuickPick, confirmDialog, notify, openQuickPick, type PickItem } from "./ui/overlays.svelte";
+import { closeQuickPick, notify, openQuickPick, type PickItem } from "./ui/overlays.svelte";
 import { closeFolder, openFolderDialog, workspace } from "./workspace/workspace.svelte";
 import { focusInquire, inquire as inquireState } from "./workspace/inquire.svelte";
-import { expandedList } from "./workspace/tree.svelte";
 const inquireShowReplace = () => (inquireState.showReplace = true);
 import { absPath, acquireQuery } from "./ipc/workspace";
+import {
+  confirmDeleteSession,
+  onSessionChanged,
+  pickSession,
+  promptNewSession,
+  promptRenameSession,
+  promptSaveSessionAs,
+  sessions,
+  writeActiveSession,
+  type LegacyState,
+} from "./sessions/sessions.svelte";
 
 export type SideView = "explorer" | "inquire" | "scm" | "sessions";
 
@@ -62,24 +71,34 @@ export function schedulePersist() {
   persistTimer = setTimeout(persistNow, 400);
 }
 
-export function persistNow() {
+/**
+ * `state.json` holds what is global (layout, recent files and folders, which session is active);
+ * the active session's tabs and folder go to its own file in `sessions/`.
+ */
+export async function persistNow() {
   clearTimeout(persistTimer);
-  return saveJson("state", {
-    version: 1,
-    ...snapshotTabs(),
-    layout: { sidebarVisible: layout.sidebarVisible, view: layout.view, zoom: layout.zoom },
-    workspace: { root: workspace.root, recent: workspace.recent, expanded: expandedList() },
-  }).catch(() => {});
+  if (sessions.switching) return;
+  await Promise.all([
+    saveJson("state", {
+      version: 2,
+      session: sessions.activeId,
+      recentFiles: tabsState.recentFiles,
+      layout: { sidebarVisible: layout.sidebarVisible, view: layout.view, zoom: layout.zoom },
+      workspace: { recent: workspace.recent },
+    }).catch(() => {}),
+    writeActiveSession(),
+  ]);
 }
+onSessionChanged(() => void persistNow());
+
+export type SavedState = LegacyState & {
+  recentFiles?: string[];
+  layout?: Partial<typeof layout>;
+  workspace?: { root: string | null; recent?: string[]; expanded?: string[] };
+};
 
 export async function loadAppState() {
-  return loadJson<{
-    tabs?: { path: string; pinned: boolean; anchor: number; head: number; scrollTop: number }[];
-    activePath?: string | null;
-    recentFiles?: string[];
-    layout?: Partial<typeof layout>;
-    workspace?: { root: string | null; recent?: string[]; expanded?: string[] };
-  }>("state").catch(() => null);
+  return loadJson<SavedState>("state").catch(() => null);
 }
 
 /* ---------- Pickers ---------- */
@@ -447,23 +466,12 @@ export function openEditorSwitcher(reverse = false) {
 
 /* ---------- Window ---------- */
 
+/**
+ * Hot exit: nothing to ask. Notes and unsaved changes are already stashed (or are now), and the
+ * next launch puts everything back as it was.
+ */
 export async function requestQuit() {
-  const dirty = dirtyTabs();
-  if (dirty.length) {
-    const choice = await confirmDialog({
-      title: dirty.length === 1 ? `Save changes to ${dirty[0].title} before closing?` : `Save changes to ${dirty.length} files before closing?`,
-      message: dirty.length === 1 ? "Your changes will be lost if you don't save them." : dirty.map((t) => t.title).join(", "),
-      buttons: [
-        { label: dirty.length === 1 ? "Save" : "Save all", value: "save", primary: true },
-        { label: "Don't save", value: "discard", danger: true },
-        { label: "Cancel", value: "cancel" },
-      ],
-    });
-    if (choice === "cancel") return;
-    if (choice === "save") {
-      for (const t of dirty) if (!(await saveTab(t.id))) return;
-    }
-  }
+  await flushStashes();
   await persistNow();
   await quit();
 }
@@ -535,6 +543,11 @@ export function registerCommands() {
     { id: "view.inquireReplace", title: "Replace in Folder", category: "View", key: "Ctrl+Shift+H", run: () => showInquire(true) },
     { id: "view.scm", title: "Show Source Control", category: "View", key: "Ctrl+Shift+G", run: () => toggleSidebar("scm") },
     { id: "view.sessions", title: "Show Sessions", category: "View", run: () => toggleSidebar("sessions") },
+    { id: "session.switch", title: "Switch Session…", category: "Session", key: "Ctrl+Alt+S", run: pickSession },
+    { id: "session.new", title: "New Session…", category: "Session", run: promptNewSession },
+    { id: "session.saveAs", title: "Save Session As…", category: "Session", run: promptSaveSessionAs },
+    { id: "session.rename", title: "Rename Session…", category: "Session", run: () => promptRenameSession() },
+    { id: "session.delete", title: "Delete Session…", category: "Session", when: () => sessions.list.length > 1, run: () => confirmDeleteSession() },
     {
       id: "view.wordWrap",
       title: "Toggle Word Wrap",

@@ -6,6 +6,8 @@
   import { settings, updateSettings } from "../lib/settings.svelte";
   import Explorer from "./Explorer.svelte";
   import Inquire from "./Inquire.svelte";
+  import Sessions from "./Sessions.svelte";
+  import { activeSessionName, promptNewSession, promptSaveSessionAs } from "../lib/sessions/sessions.svelte";
   import { workspace, openFolder, openFolderDialog } from "../lib/workspace/workspace.svelte";
 
   const heading = $derived(
@@ -13,7 +15,7 @@
       explorer: workspace.root ? `Drawer · ${workspace.name}` : "Drawer · Open editors",
       inquire: "Inquire",
       scm: "Source control",
-      sessions: "Sessions",
+      sessions: `Sessions · ${activeSessionName()}`,
     }[layout.view],
   );
 
@@ -46,6 +48,11 @@
         <button class="act" title="New file" aria-label="New file" onclick={() => explorer?.newFile()}><Icon name="newFile" size={15} /></button>
         <button class="act" title="New folder" aria-label="New folder" onclick={() => explorer?.newFolder()}><Icon name="newFolder" size={15} /></button>
         <button class="act" title="Collapse folders" aria-label="Collapse folders" onclick={() => explorer?.collapseTree()}><Icon name="collapseAll" size={15} /></button>
+      </div>
+    {:else if layout.view === "sessions"}
+      <div class="head-acts">
+        <button class="act" title="New session" aria-label="New session" onclick={promptNewSession}><Icon name="plus" size={15} /></button>
+        <button class="act" title="Save session as" aria-label="Save session as" onclick={promptSaveSessionAs}><Icon name="copy" size={15} /></button>
       </div>
     {/if}
   </div>
@@ -92,7 +99,7 @@
   {:else if layout.view === "scm"}
     <div class="hint"><p>No repository.</p><p>Source control (status, staging, commit, push, stash, branches) arrives in M6.</p></div>
   {:else}
-    <div class="hint"><p>No saved sessions.</p><p>Named sessions of files and notes arrive in M4.</p></div>
+    <Sessions />
   {/if}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->

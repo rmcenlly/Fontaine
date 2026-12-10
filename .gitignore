@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.playwright-mcp/
+.impeccable/tmp/
+.impeccable/mocks/
+.impeccable/review/
+# Bench output is per machine and per run; the milestone reports quote the numbers.
+scripts/bench/results/
+*.log

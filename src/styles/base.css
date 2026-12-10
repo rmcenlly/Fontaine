@@ -1,0 +1,221 @@
+/*
+ * Fontaine base styles. Every colour comes from a --f-* variable written by the theme runtime
+ * (src/lib/theme/resolve.ts). The values below are Fontaine Dark, used only for the first frame.
+ */
+:root {
+  --f-chrome: #1e2b26;
+  --f-chrome-fg: #e6e1d3;
+  --f-chrome-dim: #9fa9a2;
+  --f-chrome-2: #26352f;
+  --f-chrome-edge: #3a4c44;
+  --f-side-fg: #c9cdbf;
+  --f-label: #b89b5e;
+  --f-select-bg: #e6e1d3;
+  --f-select-fg: #22231f;
+  --f-paper: #18211d;
+  --f-text: #e1dccd;
+  --f-status-bg: #b89b5e;
+  --f-status-fg: #22231f;
+  --f-signal: #d0634c;
+  --f-secondary: #8a958e;
+  --f-focus: #8fb3e0;
+
+  --f-ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --f-mono-font: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --f-code-font: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+
+  /* Density: compact (default) */
+  --f-row: 22px;
+  --f-tab-h: 30px;
+  --f-tab-h-active: 34px;
+  --f-tabs-h: 36px;
+  --f-card-h: 38px;
+  --f-status-h: 26px;
+  --f-code-size: 13px;
+  --f-code-lh: 20px;
+  --f-indent: 12px;
+  --f-title-h: 34px;
+  --f-rail-w: 46px;
+
+  --f-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-density="comfortable"] {
+  --f-row: 26px;
+  --f-tab-h: 32px;
+  --f-tab-h-active: 36px;
+  --f-tabs-h: 38px;
+  --f-card-h: 44px;
+  --f-status-h: 28px;
+  --f-code-size: 14px;
+  --f-code-lh: 22px;
+  --f-indent: 14px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--f-chrome);
+  color: var(--f-chrome-fg);
+  font: 12px/1.35 var(--f-ui-font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+#app {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: default;
+}
+
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  user-select: text;
+}
+
+/* Keyboard focus is always visible; mouse focus is not decorated. */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--f-focus);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--f-selection);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--f-label);
+}
+
+.mono {
+  font-family: var(--f-mono-font);
+  font-size: 11px;
+}
+
+/* Scrollbars: thin thumbs from the theme, no arrows. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--f-scroll-thumb);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--f-scroll-thumb-hover);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:active {
+  background: var(--f-scroll-thumb-active);
+  background-clip: padding-box;
+}
+
+/* CodeMirror search panel, restyled into the catalogue language. */
+.cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 12px;
+  font: 12px var(--f-ui-font);
+}
+.cm-panel.cm-search br {
+  display: none;
+}
+.cm-panel.cm-search input.cm-textfield {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 3px;
+  border: 1px solid var(--f-chrome-edge);
+  background: var(--f-paper);
+  color: var(--f-text);
+  font: 12px var(--f-code-font);
+  min-width: 220px;
+}
+.cm-panel.cm-search input.cm-textfield:focus {
+  border-color: var(--f-focus);
+}
+.cm-panel.cm-search button.cm-button {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 3px;
+  border: 1px solid var(--f-chrome-edge);
+  background: none;
+  background-image: none;
+  color: var(--f-chrome-fg);
+  font: 12px var(--f-ui-font);
+}
+.cm-panel.cm-search button.cm-button:hover {
+  background: var(--f-hover-bg);
+}
+.cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--f-chrome-dim);
+}
+.cm-panel.cm-search input[type="checkbox"] {
+  accent-color: var(--f-label);
+}
+.cm-panel.cm-search button[name="close"] {
+  margin-left: auto;
+  color: var(--f-chrome-dim);
+  font-size: 16px;
+  padding: 0 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Text for screen readers only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

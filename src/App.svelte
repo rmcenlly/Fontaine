@@ -1,0 +1,228 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import TitleBar from "./components/TitleBar.svelte";
+  import Rail from "./components/Rail.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
+  import TabStrip from "./components/TabStrip.svelte";
+  import EditorArea from "./components/EditorArea.svelte";
+  import StatusBar from "./components/StatusBar.svelte";
+  import QuickPick from "./components/QuickPick.svelte";
+  import Dialog from "./components/Dialog.svelte";
+  import Notes from "./components/Notes.svelte";
+  import { handleKey } from "./lib/commands/registry.svelte";
+  import { dialog, quickPick } from "./lib/ui/overlays.svelte";
+  import { layout, loadAppState, persistNow, requestQuit, schedulePersist } from "./lib/app.svelte";
+  import { handleExternalChange, openPath, restoreTabs, savedHooks, tabsState } from "./lib/tabs/tabs.svelte";
+  import { appReady, benchConfig, benchReport, launchPaths, onFileChanged, onLaunch, quit, basename, takePendingLaunches, type Launch } from "./lib/ipc/files";
+  import { settings, reloadSettings } from "./lib/settings.svelte";
+  import { applyTheme, reloadColorOverrides } from "./lib/theme/runtime.svelte";
+  import { workspace, openFolder } from "./lib/workspace/workspace.svelte";
+  import { restoreExpanded, tree } from "./lib/workspace/tree.svelte";
+
+  let ready = false;
+  let firstPaintWaiters: ((id: string) => void)[] = [];
+
+  function onPainted(tabId: string) {
+    const waiters = firstPaintWaiters;
+    firstPaintWaiters = [];
+    for (const w of waiters) w(tabId);
+    markReady();
+  }
+
+  function markReady() {
+    if (ready) return;
+    ready = true;
+    requestAnimationFrame(() => appReady());
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (dialog.current) return; // the dialog owns the keyboard
+    if (quickPick.current && ["ArrowUp", "ArrowDown", "Enter", "Escape", "Tab", "PageUp", "PageDown"].includes(e.key)) return;
+    handleKey(e);
+  }
+
+  async function runBench() {
+    const cfg = await benchConfig().catch(() => null);
+    if (!cfg) return false;
+    if (cfg.scenario === "open-large" && cfg.file) {
+      const t0 = performance.now();
+      const painted = new Promise<string>((r) => firstPaintWaiters.push(r));
+      await openPath(cfg.file);
+      await painted;
+      const firstPaintMs = performance.now() - t0;
+      await benchReport({ scenario: cfg.scenario, firstPaintMs, file: basename(cfg.file) });
+      await quit();
+      return true;
+    }
+    if (["workspace", "inquire", "acquire"].includes(cfg.scenario) && cfg.workspace) {
+      const sc = await import("./lib/bench/scenarios");
+      const fn = { workspace: sc.benchWorkspace, inquire: sc.benchInquire, acquire: sc.benchAcquire }[cfg.scenario as "workspace"];
+      // Show the window first: a hidden WebView2 throttles animation frames.
+      markReady();
+      await new Promise((r) => setTimeout(r, 300));
+      let report: object;
+      try {
+        report = await fn(cfg.workspace);
+      } catch (e) {
+        report = { error: String(e) };
+      }
+      await benchReport({ scenario: cfg.scenario, ...report, readyEpochMs: Date.now() });
+      // The workspace scenario stays open so the harness can measure memory, then kills it.
+      if (cfg.scenario !== "workspace") await quit();
+      return true;
+    }
+    if (cfg.scenario.startsWith("shot-") && cfg.workspace) {
+      const { shot } = await import("./lib/bench/scenarios");
+      markReady();
+      await shot(cfg.scenario.slice(5), cfg.workspace, (cfg.file ?? "").split(",").filter(Boolean));
+      return true;
+    }
+    if (cfg.scenario === "smoke" && cfg.workspace) {
+      const { runSmoke } = await import("./lib/bench/smoke");
+      let report: object;
+      try {
+        report = await runSmoke(cfg.workspace);
+      } catch (e) {
+        report = { error: String(e) };
+      }
+      await benchReport({ scenario: "smoke", ...report });
+      await quit();
+      return true;
+    }
+    return cfg.scenario === "startup" || cfg.scenario === "idle";
+  }
+
+  onMount(() => {
+    const unlisteners: (() => void)[] = [];
+    window.addEventListener("keydown", onKeyDown, true);
+    unlisteners.push(() => window.removeEventListener("keydown", onKeyDown, true));
+
+    savedHooks.add((path) => {
+      const name = basename(path).toLowerCase();
+      if (name === "settings.json" && path.toLowerCase().includes("com.fontaine.editor")) reloadSettings().then(applyTheme);
+      if (name === "colors.json" && path.toLowerCase().includes("com.fontaine.editor")) reloadColorOverrides();
+    });
+
+    // Right-click "Open with Fontaine" while Fontaine is already open lands here, in this window.
+    // Registered before the startup restore; Rust holds hand-offs until `takePendingLaunches`.
+    const listening = onLaunch(async (l) => {
+      if (l.folder) await openFolder(l.folder);
+      for (const p of l.files) await openPath(p);
+    }).then((u) => void unlisteners.push(u));
+
+    (async () => {
+      const bench = await runBench();
+      let savedWorkspace: { root: string | null; recent?: string[]; expanded?: string[] } | undefined;
+      let launch: Launch | null = null;
+      if (!bench) {
+        const saved = await loadAppState();
+        if (saved?.layout) Object.assign(layout, saved.layout);
+        savedWorkspace = saved?.workspace;
+        if (savedWorkspace?.recent) workspace.recent = savedWorkspace.recent;
+        await restoreTabs(saved);
+        launch = await launchPaths().catch(() => null);
+        // Hand-offs that arrived while this window was starting (several files opened from
+        // Explorer at once): taken only now, so the restore above can't reorder or replace them.
+        // From here on, new hand-offs arrive through `onLaunch`, which is already listening.
+        await listening;
+        for (const l of await takePendingLaunches().catch(() => [])) {
+          launch = { files: [...(launch?.files ?? []), ...l.files], folder: l.folder ?? launch?.folder ?? null };
+        }
+        for (const p of launch?.files ?? []) await openPath(p);
+      }
+      // No document to paint (empty window): ready now.
+      if (!tabsState.activeId) markReady();
+      else setTimeout(markReady, 1500); // never stay hidden if a restore stalls
+      // The folder reopens after the window is up: its walk and watcher never delay first paint.
+      // A folder on the command line ("Open folder in Fontaine") replaces the saved one.
+      const root = launch?.folder ?? savedWorkspace?.root;
+      if (root) {
+        const expandedDirs = launch?.folder ? [] : (savedWorkspace?.expanded ?? []);
+        requestAnimationFrame(() =>
+          setTimeout(async () => {
+            if (await openFolder(root)) await restoreExpanded(expandedDirs);
+          }, 0),
+        );
+      }
+    })();
+
+    onFileChanged((e) => handleExternalChange(e.path, e.removed)).then((u) => unlisteners.push(u));
+    getCurrentWindow()
+      .onCloseRequested((e) => {
+        e.preventDefault();
+        requestQuit();
+      })
+      .then((u) => unlisteners.push(u));
+    const onHide = () => document.visibilityState === "hidden" && persistNow();
+    document.addEventListener("visibilitychange", onHide);
+    unlisteners.push(() => document.removeEventListener("visibilitychange", onHide));
+    return () => unlisteners.forEach((u) => u());
+  });
+
+  // Persist open tabs, active tab and layout whenever they change.
+  $effect(() => {
+    void tabsState.tabs.map((t) => [t.path, t.pinned]);
+    void tabsState.activeId;
+    void layout.sidebarVisible;
+    void layout.view;
+    void workspace.root;
+    void workspace.recent.length;
+    void tree.version;
+    schedulePersist();
+  });
+
+  $effect(() => {
+    document.documentElement.dataset.density = settings.density;
+  });
+
+  // Left edge of the editor pane. Set on the root because overlays render outside `.app`; the
+  // Acquire/palette drawer centres itself on the editor pane, as in the approved sketch.
+  $effect(() => {
+    const sidebar = layout.sidebarVisible ? settings.sidebarWidth : 0;
+    document.documentElement.style.setProperty("--f-editor-left", `calc(var(--f-rail-w) + ${sidebar}px)`);
+  });
+</script>
+
+<div class="app">
+  <TitleBar />
+  <div class="body">
+    <Rail />
+    {#if layout.sidebarVisible}<Sidebar />{/if}
+    <main class="main">
+      <!-- Like VS Code: the strip only exists while something is open. -->
+      {#if tabsState.tabs.length > 0}<TabStrip />{/if}
+      <EditorArea {onPainted} />
+    </main>
+  </div>
+  <StatusBar />
+</div>
+
+{#if quickPick.current}
+  {#key quickPick.key}
+    <QuickPick opts={quickPick.current} />
+  {/key}
+{/if}
+{#if dialog.current}<Dialog />{/if}
+<Notes />
+
+<style>
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    --f-overlay-top: calc(var(--f-title-h) + var(--f-tabs-h) + 8px);
+  }
+  .body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    background: var(--f-paper);
+  }
+</style>

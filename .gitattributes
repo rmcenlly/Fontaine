@@ -1,0 +1,15 @@
+# Line endings: LF in the repository and the working tree for every text file, so diffs never show
+# whole-file churn from editors that disagree. Windows tools here (PowerShell, NSIS, Cargo, Node)
+# all read LF. Batch files are the exception: cmd.exe misparses labels and jumps without CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets: never touched by line-ending conversion or textual diff.
+*.png binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.webp binary
+*.woff binary
+*.woff2 binary

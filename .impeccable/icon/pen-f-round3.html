@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fontaine icon: pen f, round 2</title>
+<style>
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  .card { padding: 16px 18px; background: #EFEBE0; border: 1px solid #D3CCB8; border-radius: 6px; margin-bottom: 12px; color: #22231F; }
+  .card h2 { margin: 0 0 2px; font-size: 14px; font-weight: 650; }
+  .card h2 span { font: 12px Consolas, monospace; color: #66625A; margin-right: 6px; font-weight: 400; }
+  .card p { margin: 0 0 10px; color: #66625A; font-size: 13px; max-width: 64ch; }
+  .sizes { display: flex; gap: 22px; align-items: flex-end; flex-wrap: wrap; }
+  figure { margin: 0; display: grid; justify-items: center; gap: 4px; }
+  figcaption { font: 11px Consolas, monospace; color: #66625A; }
+  svg { display: block; }
+  .bars { display: grid; gap: 6px; margin-top: 12px; }
+  .bar { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 14px; border-radius: 4px; }
+  .bar.light { background: #F3F3F3; border: 1px solid #E0E0E0; }
+  .bar.dark { background: #202020; }
+  .slot { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 4px; }
+  .bar.light .slot.on { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .bar.dark .slot.on { background: #2E2E2E; }
+  .slot.on::after { content: ""; position: absolute; bottom: 1px; width: 14px; height: 3px; border-radius: 2px; background: #0067C0; }
+  .bar.dark .slot.on::after { background: #4CC2FF; }
+  .ghost { width: 24px; height: 24px; border-radius: 5px; opacity: .35; }
+  .bar.light .ghost { background: #9AA0A6; }
+  .bar.dark .ghost { background: #6E7378; }
+  .tray { margin-left: auto; display: flex; gap: 10px; align-items: center; font: 12px "Segoe UI", sans-serif; }
+  .bar.light .tray { color: #1A1A1A; }
+  .bar.dark .tray { color: #fff; }
+  .label { font-size: 11px; width: 40px; }
+  .bar.light .label { color: #5F5F5F; }
+  .bar.dark .label { color: #A0A0A0; }
+  .note { color: var(--muted-foreground, #66625A); font-size: 12.5px; margin: 4px 0 0; max-width: 80ch; }
+</style>
+</head>
+<body>
+<div id="out"></div>
+<p class="note">All four use the same pen, now thinner: steel-green barrel, brass edging and cap band, black collar, gold nib. Every stroke is the pen's colour and thins out to a hairline. Sizes from 32 px down are the big drawing scaled; the final set gets simplified small drawings.</p>
+<script>
+const STEEL = "#2A3D35", BRASS = "#B89B5E";
+// Brass edging width; the small-size drawing uses a heavier edge so it survives at 16 px.
+const EDGE = globalThis.EDGE ?? 1.8;
+const f = (n) => +n.toFixed(2);
+
+function bez(s, t) {
+  const [a, b, c, d] = s, u = 1 - t;
+  return [0, 1].map((i) => u * u * u * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t * t * t * d[i]);
+}
+function sample(segs, n = 48) {
+  const pts = [];
+  segs.forEach((s, i) => { for (let k = i ? 1 : 0; k <= n; k++) pts.push(bez(s, k / n)); });
+  return pts;
+}
+/** A calligraphic stroke: the centreline `segs` (cubic Béziers) with width w(s), s = 0..1 by length. */
+function ribbon(segs, w) {
+  const p = sample(segs);
+  const len = [0];
+  for (let i = 1; i < p.length; i++) len.push(len[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+  const total = len[len.length - 1];
+  const L = [], R = [];
+  for (let i = 0; i < p.length; i++) {
+    const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
+    let tx = b[0] - a[0], ty = b[1] - a[1];
+    const m = Math.hypot(tx, ty) || 1;
+    tx /= m; ty /= m;
+    const h = w(len[i] / total) / 2;
+    L.push([p[i][0] - ty * h, p[i][1] + tx * h]);
+    R.push([p[i][0] + ty * h, p[i][1] - tx * h]);
+  }
+  const pts = L.concat(R.reverse());
+  return "M" + pts.map((q) => f(q[0]) + " " + f(q[1])).join("L") + "Z";
+}
+// Width profiles.
+const swell = (a, b, c) => (s) => a + (c - a) * s + (b - (a + c) / 2) * Math.sin(Math.PI * s);
+const grow = (a, c, k = 2.2) => (s) => a + (c - a) * Math.pow(s, k);
+
+/** Ends a stroke at the pen's top `A`, arriving along the pen axis (towards tip `T`). */
+function into(from, c1, A, T, reach = 9) {
+  const dx = T[0] - A[0], dy = T[1] - A[1], m = Math.hypot(dx, dy);
+  return [from, c1, [A[0] - (dx / m) * reach, A[1] - (dy / m) * reach], A];
+}
+
+/** The pen from barrel top A to nib tip T. Returns [outline, fill, details] SVG strings. */
+function pen(A, T, w) {
+  const dx = T[0] - A[0], dy = T[1] - A[1], L = Math.hypot(dx, dy);
+  const deg = (Math.atan2(-dx, dy) * 180) / Math.PI;
+  const k = w / 9, nib = 14 * k, collar = 4.4 * k, Lb = L - nib - collar;
+  // The barrel's brass edging is EDGE wide, centred on its outline, so its outer edge sits at
+  // h + EDGE/2. The rings, the collar and the nib's widest point all line up with that edge.
+  const h = w / 2, H = h + EDGE / 2, B = 0.8 * h, ring = 1.7 * k;
+  const g = (s) => `<g transform="translate(${f(A[0])} ${f(A[1])}) rotate(${f(deg)})">${s}</g>`;
+  const barrel = `<rect x="${f(-h)}" y="0" width="${f(w)}" height="${f(Lb)}"/>`;
+  // A ring: a brass band across the full outer width, with a light line for a little shine.
+  const band = (y, ht) => `<rect x="${f(-H)}" y="${f(y)}" width="${f(2 * H)}" height="${f(ht)}" rx="${f(0.35 * k)}" fill="${BRASS}"/>
+       <rect x="${f(-H + 0.5 * k)}" y="${f(y + ht * 0.28)}" width="${f(2 * H - 1 * k)}" height="${f(ht * 0.22)}" fill="#D9C48E"/>`;
+  return [
+    g(barrel.replace("/>", ` stroke="${BRASS}" stroke-width="${EDGE}" fill="${BRASS}"/>`)),
+    g(barrel.replace("/>", ` fill="${STEEL}"/>`)),
+    g(`<path d="M${f(-w * 0.28)} ${f(ring + 2 * k)} V${f(Lb - ring - 2 * k)}" stroke="#46665A" stroke-width="${f(1.1 * k)}" stroke-linecap="round"/>
+       ${band(-ring * 0.35, ring)}
+       ${band(Lb * 0.42, 2.3 * k)}
+       ${band(Lb - ring * 0.65, ring)}
+       <path d="M${f(-H + EDGE / 4)} ${f(Lb + ring * 0.35)} L${f(H - EDGE / 4)} ${f(Lb + ring * 0.35)} L${f(B)} ${f(Lb + collar)} L${f(-B)} ${f(Lb + collar)} Z" fill="#141B18" stroke="${BRASS}" stroke-width="${f(EDGE / 2)}" stroke-linejoin="round"/>
+       <g transform="translate(0 ${f(Lb + collar)})">
+         <path d="M${f(-B)} 0 C${f(-H * 1.27)} ${f(nib * 0.3)} ${f(-H * 0.6)} ${f(nib * 0.68)} 0 ${f(nib)} C${f(H * 0.6)} ${f(nib * 0.68)} ${f(H * 1.27)} ${f(nib * 0.3)} ${f(B)} 0 Z" fill="url(#nibg)" stroke="#7E6630" stroke-width="${f(0.6 * k)}"/>
+         <circle cx="0" cy="${f(nib * 0.32)}" r="${f(1.1 * k)}" fill="#1E2B26"/><path d="M0 ${f(nib * 0.32 + 1.1 * k)} V${f(nib * 0.95)}" stroke="#1E2B26" stroke-width="${f(0.7 * k)}"/>
+       </g>`),
+  ];
+}
+
+/** A whole mark: ribbons (each [segs, widthFn]) plus a pen. */
+// Brass edging is 0.9 each side. A ribbon marked `fromTip` grows out of a point (the nib tip), so
+// its edging is built as a wider ribbon that starts at zero too, instead of a stroke that would
+// put a brass blob on the tip.
+function mark(ribbons, A, T, w) {
+  const outline = [], fill = [];
+  for (const [segs, wf, opts] of ribbons) {
+    if (opts?.pointed) {
+      // Pointed at both ends, edging included: the edging thins along with the stroke.
+      outline.push(`<path d="${ribbon(segs, (s) => wf(s) + EDGE * Math.min(1, wf(s) / 1.5))}"/>`);
+      fill.push(`<path d="${ribbon(segs, wf)}"/>`);
+    } else if (opts?.fromTip) {
+      // Ink still flowing: the stroke leaves the tip about a hairline-and-a-half wide, with thin edging.
+      const ramp = (s) => Math.min(1, s / 0.15);
+      const inked = (s) => wf(s) + 0.8 * (1 - ramp(s));
+      outline.push(`<path d="${ribbon(segs, (s) => inked(s) + EDGE * (0.5 + 0.5 * ramp(s)))}"/>`);
+      fill.push(`<path d="${ribbon(segs, inked)}"/>`);
+    } else {
+      const d = ribbon(segs, wf);
+      outline.push(`<path d="${d}" stroke="${BRASS}" stroke-width="${EDGE}" stroke-linejoin="round"/>`);
+      fill.push(`<path d="${d}"/>`);
+    }
+  }
+  const [po, pf, pd] = pen(A, T, w);
+  return `<defs><linearGradient id="nibg" x1="0" x2="1"><stop offset="0" stop-color="#E0C88A"/><stop offset=".55" stop-color="#C2A464"/><stop offset="1" stop-color="#9C8044"/></linearGradient></defs>
+    <g fill="${BRASS}">${outline.join("")}</g>${po}
+    <g fill="${STEEL}">${fill.join("")}</g>${pf}${pd}`;
+}
+
+/* ---------- Designs (100 x 100) ---------- */
+// How far along the nib trail (0..1 of its length) it takes to reach full width; 0 = no extra taper.
+const START_TAPER = globalThis.START_TAPER ?? 0.45; // option C, chosen 2026-12-10
+const startTaper = (s) => { if (!START_TAPER) return 1; const x = Math.min(1, s / START_TAPER); return x * x * (3 - 2 * x); };
+const designs = [];
+
+// 1. Lowercase, refined K: thinner pen, no ball, and the trail climbs higher before running flat into the bar.
+{
+  const A = [58, 30], T = [37, 95], w = 6.2;
+  designs.push({
+    id: "k2", title: "Lowercase, refined",
+    text: "Your last favourite with the changes: thinner pen, the ball gone (the hook now thins to a hairline), and the trail from the nib climbs higher on the left before it runs almost flat across as the bar.",
+    svg: mark([
+      [[[[81, 19], [81, 9], [73, 3], [66, 5]], into([66, 5], [60, 7], A, T)], grow(0.6, w, 2.6)],
+      [[[[37, 95], [26, 101], [12, 95], [15, 84]], [[15, 84], [17, 72], [24, 56], [36, 52]], [[36, 52], [48, 49], [62, 50], [78, 47]]], swell(0.8, 2.4, 0.5)],
+    ], A, T, w),
+  });
+}
+
+// 2. Uppercase, after references 1 and 3: a sweeping top bar, small crossbar, pen as the stem.
+{
+  const A = [61, 24], T = [33, 94], w = 6;
+  designs.push({
+    id: "u1", title: "Uppercase, sweeping",
+    text: "After your first and third references: the top bar starts in a curl on the left and sweeps out to a hairline on the right. The stem drops from it into the pen. The crossbar is short, with a small hook on its left, and the nib's trail curls back up on the left.",
+    svg: mark([
+      [[[[37, 36], [25, 37], [20, 25], [31, 18]], [[31, 18], [43, 10], [60, 17], [75, 14.5]], [[75, 14.5], [86, 13], [94, 10], [95, 5]], [[95, 5], [95.6, 2], [93, 1.4], [91.4, 3.6]]], swell(0.6, 4.2, 0.35)],
+      [[into([67.5, 14], [66, 17], A, T, 13)], (s) => { const x = Math.min(1, s / 0.7); return 2 + (w - 2) * x * x * (3 - 2 * x); }],
+      [[[[35.2, 88.4], [34.5, 90.2], [33.7, 92.2], [33, 94]], [[33, 94], [30.8, 99.6], [19, 102.5], [10.5, 97]], [[10.5, 97], [4, 92.5], [5.5, 81], [14, 76.5]]], (s) => 0.4 + 2.3 * Math.pow(Math.sin(Math.PI * s), 0.6) * startTaper(s)],
+      [[[[28, 61], [22, 59], [25, 52.5], [35, 53]], [[35, 53], [50, 54], [66, 51.5], [80, 47.8]]], swell(0.5, 2.6, 0.4)],
+    ], A, T, w),
+  });
+}
+
+// 3. Uppercase, after reference 2: a wide flat top with a loop on the left, long hairline crossbar.
+{
+  const A = [63, 25], T = [32, 94], w = 5.6;
+  designs.push({
+    id: "u2", title: "Uppercase, flat top",
+    text: "After your second reference: a long, nearly flat top stroke that loops back on the left and lifts into a flourish on the right, a long hairline crossbar through the pen, and a low curl leaving the nib.",
+    svg: mark([
+      [[[[44, 41], [40, 48], [20, 49], [15, 39]], [[15, 39], [10, 28], [32, 17], [56, 17]], [[56, 17], [74, 17], [87, 16], [96, 7]]], swell(0.5, 3.2, 0.4)],
+      [[into([67, 17], [65, 19], A, T, 6)], grow(2, w, 0.9)],
+      [[[[37, 57], [49, 53], [62, 52], [76, 51]], [[76, 51], [80, 51], [82, 48], [80, 46]]], swell(0.5, 1.6, 0.5)],
+      [[[[32, 94], [21, 101], [7, 97], [7, 88]], [[7, 88], [7, 82], [10, 79], [14, 78]]], swell(0.8, 2.4, 0.4)],
+    ], A, T, w),
+  });
+}
+
+// 4. Lowercase, after reference 4's sweep, but light: a flag at the top and a crossbar that hooks back.
+{
+  const A = [57, 31], T = [36, 95], w = 6.2;
+  designs.push({
+    id: "l3", title: "Lowercase, sweeping flag",
+    text: "The sweep of your fourth reference without its weight: the stem starts with a flag that rises and then flicks down to the right, the crossbar starts in a hook on the left, and the nib's trail sweeps back out to the left.",
+    svg: mark([
+      [[[[51, 22], [60, 12], [70, 7], [79, 11]], [[79, 11], [85, 14], [87, 20], [83, 25]]], swell(1.6, 3.4, 0.4)],
+      [[into([51, 22], [54, 24], A, T, 6)], grow(2, w, 0.9)],
+      [[[[31, 62], [21, 58], [23, 46], [40, 45]], [[40, 45], [55, 44], [66, 44], [76, 41]]], swell(0.5, 3, 0.4)],
+      [[[[36, 95], [26, 101], [12, 98], [10, 88]], [[10, 88], [9, 82], [12, 79], [16, 78]]], swell(0.8, 2.6, 0.4)],
+    ], A, T, w),
+  });
+}
+
+/* ---------- Page ---------- */
+const sizes = [200, 64, 48, 32, 24, 16];
+for (const d of designs) {
+  const ic = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100" role="img" aria-label="${d.title} at ${s} pixels">${d.svg}</svg>`;
+  const c = document.createElement("section");
+  c.className = "card";
+  c.innerHTML = `<h2><span>${d.id.toUpperCase()}</span>${d.title}</h2><p>${d.text}</p>
+    <div class="sizes">${sizes.map((s) => `<figure>${ic(s)}<figcaption>${s}</figcaption></figure>`).join("")}</div>
+    <div class="bars">${["light", "dark"].map((k) => `<div class="bar ${k}"><span class="label">${k}</span><span class="slot"><span class="ghost"></span></span><span class="slot on">${ic(24)}</span><span class="slot"><span class="ghost"></span></span><span class="tray">${ic(16)}<span>14:05</span></span></div>`).join("")}</div>`;
+  document.getElementById("out").append(c);
+}
+</script>
+</body>
+</html>

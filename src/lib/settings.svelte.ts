@@ -1,0 +1,60 @@
+import { loadJson, saveJson } from "./ipc/files";
+
+/** User settings (`settings.json` in the app data folder). Opinionated, short list. */
+export interface Settings {
+  /** "system" follows the OS light/dark setting using `themeLight` / `themeDark`. */
+  theme: string;
+  themeLight: string;
+  themeDark: string;
+  density: "compact" | "comfortable";
+  editorFontFamily: string;
+  wordWrap: boolean;
+  tabSize: number;
+  insertSpaces: boolean;
+  sidebarWidth: number;
+  /** Files at or above this many bytes open in large-file mode (no highlighting). */
+  largeFileBytes: number;
+}
+
+export const DEFAULTS: Settings = {
+  theme: "system",
+  themeLight: "Fontaine Light",
+  themeDark: "Fontaine Dark",
+  density: "compact",
+  editorFontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+  wordWrap: false,
+  tabSize: 4,
+  insertSpaces: true,
+  sidebarWidth: 256,
+  largeFileBytes: 2 * 1024 * 1024,
+};
+
+export const settings: Settings = $state({ ...DEFAULTS });
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+export async function loadSettings() {
+  const stored = await loadJson<Partial<Settings>>("settings").catch(() => null);
+  if (stored && typeof stored === "object") Object.assign(settings, sanitize(stored));
+}
+
+function sanitize(s: Partial<Settings>): Partial<Settings> {
+  const out: Partial<Settings> = {};
+  for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+    if (k in s && typeof s[k] === typeof DEFAULTS[k]) (out as Record<string, unknown>)[k] = s[k];
+  }
+  if (out.density && !["compact", "comfortable"].includes(out.density)) delete out.density;
+  return out;
+}
+
+export function updateSettings(patch: Partial<Settings>) {
+  Object.assign(settings, patch);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => saveJson("settings", $state.snapshot(settings)), 300);
+}
+
+/** Re-reads settings after the user saves settings.json in a tab. */
+export async function reloadSettings() {
+  Object.assign(settings, DEFAULTS);
+  await loadSettings();
+}

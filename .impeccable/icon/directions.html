@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fontaine icon directions</title>
+<style>
+  :root {
+    --steel: #1E2B26;
+    --steel-2: #26352F;
+    --edge: #3A4C44;
+    --stock: #E6E1D3;
+    --brass: #B89B5E;
+    --signal: #B4432F;
+    --ink: #22231F;
+    --muted: #8A867A;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  h1 {
+    margin: 0 0 4px;
+    font: 700 13px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--foreground);
+  }
+  .lede { margin: 0 0 18px; max-width: 70ch; color: var(--muted-foreground); }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  .card {
+    color: var(--ink);
+    background: #EFEBE0;
+    border: 1px solid #D3CCB8;
+    border-radius: 6px;
+    padding: 18px 20px 16px;
+    border-top: 2px solid var(--signal);
+  }
+  .card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .card h2 span { color: #66625A; font-weight: 400; margin-right: 6px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+  .card p { margin: 4px 0 14px; color: #66625A; font-size: 13px; max-width: 60ch; }
+  .sizes { display: flex; align-items: flex-end; gap: 18px; }
+  .sizes figure { margin: 0; display: grid; justify-items: center; gap: 6px; }
+  .sizes figcaption { font: 11px "Cascadia Mono", Consolas, monospace; color: #66625A; font-variant-numeric: tabular-nums; }
+  .bars { display: grid; gap: 6px; margin-top: 14px; }
+  .bar { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 14px; border-radius: 4px; }
+  .bar.light { background: #F3F3F3; border: 1px solid #E0E0E0; }
+  .bar.dark { background: #202020; }
+  .bar .slot { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 4px; }
+  .bar.light .slot.on { background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .bar.dark .slot.on { background: #2E2E2E; }
+  .bar .slot.on::after { content: ""; position: absolute; bottom: 1px; width: 14px; height: 3px; border-radius: 2px; background: #0067C0; }
+  .bar.dark .slot.on::after { background: #4CC2FF; }
+  .bar .ghost { width: 24px; height: 24px; border-radius: 5px; opacity: .35; }
+  .bar.light .ghost { background: #9AA0A6; }
+  .bar.dark .ghost { background: #6E7378; }
+  .bar .tray { margin-left: auto; display: flex; gap: 10px; align-items: center; font: 12px "Segoe UI", sans-serif; }
+  .bar.light .tray { color: #1A1A1A; }
+  .bar.dark .tray { color: #FFFFFF; }
+  .bar .label { font-size: 11px; width: 40px; }
+  .bar.light .label { color: #5F5F5F; }
+  .bar.dark .label { color: #A0A0A0; }
+  svg { display: block; }
+  .pixel { image-rendering: pixelated; }
+  footer { margin-top: 18px; color: var(--muted-foreground); font-size: 12.5px; max-width: 80ch; }
+</style>
+</head>
+<body>
+    <p class="lede">Four directions in the Card Catalogue palette: steel, card stock, brass and one red signal. Each is shown large, at the sizes Windows uses, and in a light and a dark taskbar with its tray. Pick one, or name parts to combine. The chosen one gets proper small-size drawings (16 and 24 px are redrawn, not just scaled).</p>
+
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <!-- Shared tile: the steel cabinet face. -->
+      <symbol id="tile" viewBox="0 0 64 64">
+        <rect x="3" y="3" width="58" height="58" rx="13" fill="#1E2B26"/>
+        <rect x="3.75" y="3.75" width="56.5" height="56.5" rx="12.25" fill="none" stroke="#3A4C44" stroke-width="1.5"/>
+      </symbol>
+
+      <!-- A: catalogue card -->
+      <symbol id="a" viewBox="0 0 64 64">
+        <use href="#tile"/>
+        <path d="M17 21.5 a2 2 0 0 1 2-2 h9.5 l2.5 3 h14 a2 2 0 0 1 2 2 v21 a2 2 0 0 1-2 2 h-26 a2 2 0 0 1-2-2 z" fill="#E6E1D3"/>
+        <rect x="17" y="27" width="30" height="2.2" fill="#B4432F"/>
+        <rect x="21" y="33.5" width="20" height="2.2" rx="1.1" fill="#8A867A"/>
+        <rect x="21" y="39" width="13" height="2.2" rx="1.1" fill="#8A867A"/>
+      </symbol>
+
+      <!-- B: nib -->
+      <clipPath id="nibclip">
+        <path d="M32 9 C41 16 46 27 41.5 39 L32 56 L22.5 39 C18 27 23 16 32 9 Z"/>
+      </clipPath>
+      <symbol id="b" viewBox="0 0 64 64">
+        <use href="#tile"/>
+        <path d="M32 9 C41 16 46 27 41.5 39 L32 56 L22.5 39 C18 27 23 16 32 9 Z" fill="#E6E1D3"/>
+        <g clip-path="url(#nibclip)">
+          <rect x="10" y="8" width="44" height="12" fill="#B89B5E"/>
+        </g>
+        <circle cx="32" cy="32" r="3.2" fill="#1E2B26"/>
+        <path d="M32 35 V55" stroke="#1E2B26" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="32" cy="57.2" r="1.6" fill="#B4432F"/>
+      </symbol>
+
+      <!-- C: drawer front -->
+      <symbol id="c" viewBox="0 0 64 64">
+        <use href="#tile"/>
+        <rect x="17" y="17" width="30" height="16" rx="2" fill="none" stroke="#B89B5E" stroke-width="2.4"/>
+        <rect x="20.5" y="20.5" width="23" height="9" rx="0.8" fill="#E6E1D3"/>
+        <rect x="20.5" y="23.2" width="23" height="1.8" fill="#B4432F"/>
+        <path d="M23 41 Q32 51 41 41" fill="none" stroke="#B89B5E" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="23" cy="41" r="2.6" fill="#B89B5E"/>
+        <circle cx="41" cy="41" r="2.6" fill="#B89B5E"/>
+      </symbol>
+
+      <!-- D: F with a nib for a stem -->
+      <symbol id="d" viewBox="0 0 64 64">
+        <use href="#tile"/>
+        <path d="M21 14 h24 v8 h-15.5 v6 h11.5 v7.5 h-11.5 v6.5 l-4.25 10 l-4.25 -10 z" fill="#E6E1D3"/>
+        <rect x="29.5" y="28" width="11.5" height="7.5" fill="#B4432F"/>
+        <path d="M25.25 43.5 V50" stroke="#1E2B26" stroke-width="1.5" stroke-linecap="round"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="grid">
+    <section class="card" data-d="a">
+      <h2><span>A</span>Catalogue card</h2>
+      <p>An index card with its tab and red rule, filed in the steel drawer. It says "files, in order" and echoes the selected card in the tree and Acquire.</p>
+    </section>
+    <section class="card" data-d="b">
+      <h2><span>B</span>Nib</h2>
+      <p>A fountain-pen nib for the "pen" in Fontaine: brass shoulder, card-stock body, and a red ink drop at the tip. The slit reads as a text cursor. The boldest silhouette of the four.</p>
+    </section>
+    <section class="card" data-d="c">
+      <h2><span>C</span>Drawer front</h2>
+      <p>The catalogue drawer itself: brass label holder with a card in it, and a brass pull. The most literal take on the "DRAWER" heading, and the most furniture-like.</p>
+    </section>
+    <section class="card" data-d="d">
+      <h2><span>D</span>Nib F</h2>
+      <p>A monogram for "pen + font": the letter F whose stem ends in a nib point, with the middle bar in signal red. The most letter-like, and the closest to a wordmark.</p>
+    </section>
+  </div>
+
+  <footer>Small sizes here are the large drawing scaled down. For the final set, the 16 and 24 px versions get their own simplified drawings, snapped to the pixel grid (for example, B loses the breather hole at 16 px). The tray icon uses the 16 px drawing, and the taskbar uses 24 px at 100% scaling.</footer>
+
+  <script>
+    const sizes = [128, 64, 48, 32, 24, 16];
+    for (const card of document.querySelectorAll(".card")) {
+      const id = card.dataset.d;
+      const icon = (s) => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="Direction ${id.toUpperCase()} at ${s} pixels"><use href="#${id}"/></svg>`;
+      const row = document.createElement("div");
+      row.className = "sizes";
+      row.innerHTML = sizes.map((s) => `<figure>${icon(s)}<figcaption>${s}</figcaption></figure>`).join("");
+      card.append(row);
+      const bars = document.createElement("div");
+      bars.className = "bars";
+      bars.innerHTML = ["light", "dark"].map((t) => `
+        <div class="bar ${t}">
+          <span class="label">${t}</span>
+          <span class="slot"><span class="ghost"></span></span>
+          <span class="slot on">${icon(24)}</span>
+          <span class="slot"><span class="ghost"></span></span>
+          <span class="tray">${icon(16)}<span>14:05</span></span>
+        </div>`).join("");
+      card.append(bars);
+    }
+  </script>
+</body>
+</html>

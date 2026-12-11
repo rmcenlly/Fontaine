@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "shell:package": "pwsh -NoProfile -File scripts/shell/package.ps1",
+    "shell:trust": "pwsh -NoProfile -File scripts/shell/trust.ps1",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "smoke": "pwsh -NoProfile -File scripts/test/smoke.ps1",

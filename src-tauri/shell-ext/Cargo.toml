@@ -1,0 +1,36 @@
+# Fontaine's Windows 11 context-menu handler: an in-process COM server (IExplorerCommand) that
+# Explorer loads through the sparse package in ../windows/package. Built and packaged by
+# scripts/shell/package.ps1; kept out of the app's crate so the app never links COM server code.
+[package]
+name = "fontaine-shell"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "fontaine_shell"
+crate-type = ["cdylib"]
+
+[dependencies]
+# #[implement] expands to `windows_core::` paths, so it must be a direct dependency.
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# Standalone: not part of the app's build.
+[workspace]

@@ -42,15 +42,24 @@ jobs:
 
       - run: npm ci
 
-      - name: Check and test
+      - name: Check and test (frontend)
         shell: pwsh
         run: |
           npm run check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --manifest-path src-tauri/Cargo.toml
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      # Before the Rust tests: the installer resources (tauri.windows.conf.json) are checked to
+      # exist whenever the app crate compiles, tests included.
+      - name: Build and sign Explorer menu package
+        env:
+          FONTAINE_SIGNING_PFX: ${{ secrets.FONTAINE_SIGNING_PFX }}
+          FONTAINE_SIGNING_PFX_PASSWORD: ${{ secrets.FONTAINE_SIGNING_PFX_PASSWORD }}
+        run: npm run shell:package
+
+      - name: Test (Rust)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build installer
         env:

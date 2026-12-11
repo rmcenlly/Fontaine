@@ -5,14 +5,15 @@
  * the bytes on disk. Loaded with a dynamic import so it never touches the startup chunk.
  */
 import { editorRef } from "../app.svelte";
-import { copyFile, saveFile } from "../ipc/files";
+import { copyFile, loadJson, saveFile } from "../ipc/files";
 import { setView } from "../markdown/views.svelte";
 import { activeTab, getDocState, openPath, retargetTabs, saveTab, saveWithEncoding, setEol, tabsState, type Tab } from "../tabs/tabs.svelte";
 import { openFolder, workspace } from "../workspace/workspace.svelte";
 import { inquire, results, runSearch } from "../workspace/inquire.svelte";
 import { acquireQuery, createFile, deletePaths, inquireReplace, renamePath } from "../ipc/workspace";
 import { languageC } from "../editor/setup";
-import { updateSettings } from "../settings.svelte";
+import { settings, updateSettings } from "../settings.svelte";
+import { run } from "../commands/registry.svelte";
 import { importedThemes, importThemeFile, removeImportedTheme, setActiveTheme, themeNames, themeState } from "../theme/runtime.svelte";
 import { baseText, discard, entryAt, git, remote, staged, stash, switchBranch } from "../git/git.svelte";
 import { commitWith, openDiff } from "../git/actions";
@@ -206,6 +207,42 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
     updateSettings({ theme: "system" });
     await setActiveTheme();
     check(!themeNames().includes(name), "removed theme still listed");
+  });
+
+  // The way a person changes theme: the command opens the picker, they type and press Enter. The
+  // theme must apply at once and the choice must reach settings.json.
+  await step("theme-picker-applies-and-saves", async () => {
+    const pick = async (name: string) => {
+      run("view.theme");
+      let input: HTMLInputElement | null = null;
+      await until(() => (input = document.querySelector<HTMLInputElement>('.drawer input[aria-label="Theme"]')) !== null, "the theme picker");
+      input!.value = name;
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const rowsShown = [...document.querySelectorAll(".drawer .card .name")].map((e) => e.textContent).join(", ");
+      const errors: string[] = [];
+      const origError = console.error;
+      console.error = (...args: unknown[]) => (errors.push(args.map(String).join(" ")), origError(...args));
+      try {
+        input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
+        await until(() => themeState.active?.name === name, "the theme").catch(() => {
+          const open = !!document.querySelector(".drawer");
+          throw new Error(`${name} didn't apply: picker ${open ? "still open" : "closed"}, settings.theme=${settings.theme}, active=${themeState.active?.name}, rows=[${rowsShown}], errors=[${errors.join(" | ")}]`);
+        });
+      } finally {
+        console.error = origError;
+      }
+    };
+    await pick("Light Modern");
+    check(settings.theme === "Light Modern", `settings.theme was ${settings.theme}`);
+    const paper = getComputedStyle(document.documentElement).getPropertyValue("--f-paper").trim().toLowerCase();
+    check(paper === "#ffffff", `--f-paper was ${paper}`);
+    await new Promise((r) => setTimeout(r, 600));
+    const saved = await loadJson<{ theme?: string }>("settings");
+    check(saved?.theme === "Light Modern", `settings.json theme was ${saved?.theme}`);
+    await pick("Fontaine Dark");
+    updateSettings({ theme: "system" });
+    await setActiveTheme();
   });
 
   /* ---- M5: Markdown ---- */

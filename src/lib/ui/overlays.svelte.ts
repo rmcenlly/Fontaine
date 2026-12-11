@@ -107,6 +107,47 @@ export function closeQuickPick() {
 
 const WORD_BREAKS = "/\\._-: ";
 
+/** A ranked quick-pick row: the item and the highlighted positions in its label. */
+export interface RankedItem {
+  item: PickItem;
+  hits: number[];
+}
+
+/**
+ * Filters and orders quick-pick items for a query, in three tiers:
+ * 1. a fuzzy match on the label;
+ * 2. for queries of several words, every word found in label, keywords or detail, in any order
+ *    ("change theme", "preview markdown"), words in the label counting most;
+ * 3. a fuzzy match on keywords and detail, the loosest.
+ */
+export function rankItems(query: string, items: PickItem[], max = Infinity): RankedItem[] {
+  const q = query.trim();
+  if (!q) return items.slice(0, max).map((item) => ({ item, hits: [] }));
+  const words = q.toLowerCase().split(/\s+/);
+  const scored: (RankedItem & { score: number })[] = [];
+  for (const item of items) {
+    const m = fuzzy(q, item.label);
+    if (m) {
+      scored.push({ item, hits: m.hits, score: 2000 + m.score });
+      continue;
+    }
+    const extra = `${item.keywords ?? ""} ${item.detail ?? ""}`;
+    if (words.length > 1) {
+      const label = item.label.toLowerCase();
+      const rest = extra.toLowerCase();
+      if (words.every((w) => label.includes(w) || rest.includes(w))) {
+        const score = words.reduce((n, w) => n + w.length * (label.includes(w) ? 3 : 1), 0) - item.label.length * 0.05;
+        scored.push({ item, hits: [], score: 1000 + score });
+        continue;
+      }
+    }
+    const k = item.keywords || item.detail ? fuzzy(q, extra) : null;
+    if (k) scored.push({ item, hits: [], score: k.score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, max);
+}
+
 /** Subsequence fuzzy match. Returns matched indices (for highlighting) and a score, or null. */
 export function fuzzy(query: string, text: string): { score: number; hits: number[] } | null {
   if (!query) return { score: 0, hits: [] };

@@ -8,6 +8,8 @@ export interface Command {
   id: string;
   title: string;
   category?: string;
+  /** Extra words the palette matches on but doesn't show ("markdown html" for the preview views). */
+  keywords?: string;
   /** Primary keybinding, VS Code syntax: "Ctrl+Shift+P", "Ctrl+K Ctrl+O". */
   key?: string;
   /** Extra bindings for the same command. */
@@ -16,6 +18,8 @@ export interface Command {
   hidden?: boolean;
   /** When false, the key falls through (e.g. to CodeMirror) and the palette greys it out. */
   when?: () => boolean;
+  /** Why `when` is false, finishing "<title> isn't available here: …" when it's picked anyway. */
+  whenHint?: string;
   run: () => unknown;
 }
 
@@ -29,6 +33,14 @@ export function register(...cmds: Command[]) {
 
 export function getCommand(id: string) {
   return commands.get(id);
+}
+
+/**
+ * What the palette matches a command on besides its title: keywords first, then "Category:" and the
+ * title. The match is a subsequence, so "markdown preview" needs the keywords ahead of the title.
+ */
+export function paletteKeywords(c: Command): string {
+  return [c.keywords, c.category && `${c.category}:`, c.title].filter(Boolean).join(" ");
 }
 
 export function allCommands(): Command[] {

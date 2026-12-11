@@ -462,7 +462,11 @@ const liveTheme = EditorView.theme({
     fontFamily: "var(--f-ui-font)",
     fontSize: "calc(var(--f-code-size) + 2px)",
     lineHeight: "1.65",
-    maxWidth: "46rem",
+    // The reading column; App.svelte sets it to `none` for markdownFullWidth.
+    maxWidth: "var(--f-md-measure, 96rem)",
+    // A flex item's minimum is its widest line; without this, one long code line would stretch
+    // the column (and the prose wrapped in it) past the pane instead of scrolling on its own.
+    minWidth: "0",
     margin: "0 auto",
     padding: "28px 32px 40vh",
   },
@@ -491,12 +495,25 @@ const liveTheme = EditorView.theme({
   ".cm-md-task": { margin: "0 0.45em 0 0", verticalAlign: "-0.1em", accentColor: "var(--f-signal)", cursor: "pointer" },
   ".cm-md-quote": { color: "var(--f-secondary)", borderLeft: "3px solid var(--f-md-quote)", paddingLeft: "14px !important" },
   ".cm-md-hr": { backgroundImage: "linear-gradient(var(--f-md-rule), var(--f-md-rule))", backgroundSize: "100% 1px", backgroundPosition: "center", backgroundRepeat: "no-repeat" },
-  ".cm-md-block": { fontFamily: "var(--f-code-font)", fontSize: "var(--f-code-size)", lineHeight: "var(--f-code-lh)", backgroundColor: "var(--f-md-code-bg)", padding: "0 14px !important" },
+  ".cm-md-block": {
+    fontFamily: "var(--f-code-font)",
+    fontSize: "var(--f-code-size)",
+    lineHeight: "var(--f-code-lh)",
+    backgroundColor: "var(--f-md-code-bg)",
+    padding: "0 14px !important",
+    // Code keeps its line breaks (prose wraps; see markdownLive). A line wider than the column (a
+    // diagram) keeps its shading instead of spilling past the block; shorter lines fill the column.
+    whiteSpace: "pre",
+    overflowWrap: "normal",
+    boxSizing: "border-box",
+    minWidth: "100%",
+    width: "max-content",
+  },
   ".cm-md-block-first": { borderRadius: "4px 4px 0 0", paddingTop: "6px !important" },
   ".cm-md-block-last": { borderRadius: "0 0 4px 4px", paddingBottom: "6px !important" },
   ".cm-md-fence": { color: "var(--f-muted)" },
   ".cm-md-html": { color: "var(--f-secondary)", fontFamily: "var(--f-code-font)", fontSize: "0.88em" },
-  ".cm-md-table-line": { fontFamily: "var(--f-code-font)", fontSize: "var(--f-code-size)" },
+  ".cm-md-table-line": { fontFamily: "var(--f-code-font)", fontSize: "var(--f-code-size)", whiteSpace: "pre", overflowWrap: "normal" },
   ".cm-md-table-wrap": { padding: "6px 0", overflowX: "auto", cursor: "text" },
   ".cm-md-table": { borderCollapse: "collapse", fontSize: "0.95em" },
   ".cm-md-table th, .cm-md-table td": { border: "1px solid var(--f-md-rule)", padding: "4px 10px", textAlign: "left" },
@@ -522,7 +539,9 @@ function linkClicks(open: (href: string) => void) {
 
 /** The live view. `openLink` follows a link's target (a URL, a relative file or `#anchor`). */
 export function markdownLive(openLink: (href: string) => void): Extension {
-  return [EditorView.editorAttributes.of({ class: "cm-md-live" }), inlinePlugin, tableField, liveTheme, linkClicks(openLink), auditFilter];
+  // Live is for reading: prose always wraps to the column, whatever the wordWrap setting (code
+  // blocks and tables opt out in liveTheme).
+  return [EditorView.editorAttributes.of({ class: "cm-md-live" }), EditorView.lineWrapping, inlinePlugin, tableField, liveTheme, linkClicks(openLink), auditFilter];
 }
 
 /** Only the audit, for tests and for the text view (task toggles from the preview use it too). */

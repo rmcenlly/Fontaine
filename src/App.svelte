@@ -241,6 +241,11 @@
     document.documentElement.dataset.density = settings.density;
   });
 
+  // Markdown's reading column (live view and preview; the preview's shadow root inherits it).
+  $effect(() => {
+    document.documentElement.style.setProperty("--f-md-measure", settings.markdownFullWidth ? "none" : "96rem");
+  });
+
   // Left edge of the editor pane. Set on the root because overlays render outside `.app`; the
   // Acquire/palette drawer centres itself on the editor pane, as in the approved sketch.
   $effect(() => {

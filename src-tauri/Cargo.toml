@@ -1,6 +1,6 @@
 [package]
 name = "fontaine"
-version = "0.1.0"
+version = "0.1.1"
 description = "Fontaine text editor"
 edition = "2024"
 

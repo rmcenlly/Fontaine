@@ -16,6 +16,8 @@ export interface Settings {
   largeFileBytes: number;
   /** How a Markdown file opens the first time: "text", "live", "split" or "preview". */
   markdownDefaultView: "text" | "live" | "split" | "preview";
+  /** Markdown live and preview fill the pane instead of a centred column (96rem). */
+  markdownFullWidth: boolean;
   /** Git diffs: inline (one column) instead of side by side. */
   diffInline: boolean;
   /** Fetch from the remote every few minutes while a repository is open. */
@@ -40,6 +42,7 @@ export const DEFAULTS: Settings = {
   sidebarWidth: 256,
   largeFileBytes: 2 * 1024 * 1024,
   markdownDefaultView: "text",
+  markdownFullWidth: false,
   diffInline: false,
   gitAutoFetch: false,
   terminalShell: "",

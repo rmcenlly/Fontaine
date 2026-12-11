@@ -7,11 +7,12 @@
 import type { MdView, Tab } from "../tabs/tabs.svelte";
 import { settings } from "../settings.svelte";
 
-export const MD_VIEWS: { id: MdView; label: string; detail: string }[] = [
-  { id: "text", label: "Text", detail: "the source" },
-  { id: "live", label: "Live", detail: "rendered as you edit; the line you're on shows its syntax" },
-  { id: "split", label: "Split", detail: "source beside a preview that scrolls with it" },
-  { id: "preview", label: "Preview", detail: "rendered page only" },
+/** `command` is the palette title (VS Code's name where it has one); `keywords` also match there. */
+export const MD_VIEWS: { id: MdView; label: string; detail: string; command: string; keywords: string }[] = [
+  { id: "text", label: "Text", detail: "the source", command: "Show Source", keywords: "markdown md html text view" },
+  { id: "live", label: "Live", detail: "rendered as you edit; the line you're on shows its syntax", command: "Show Live View", keywords: "markdown md view" },
+  { id: "split", label: "Split", detail: "source beside a preview that scrolls with it", command: "Open Preview to the Side (Split)", keywords: "markdown md html split view" },
+  { id: "preview", label: "Preview", detail: "rendered page only", command: "Open Preview", keywords: "markdown md html view" },
 ];
 
 const MAX = 300;

@@ -3,7 +3,7 @@ import { undo, redo } from "@codemirror/commands";
 import { openSearchPanel, gotoLine } from "@codemirror/search";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { register, run, allCommands } from "./commands/registry.svelte";
+import { register, run, allCommands, getCommand, paletteKeywords } from "./commands/registry.svelte";
 import {
   activate,
   activeTab,
@@ -36,7 +36,7 @@ import { closeFolder, openFolderDialog, workspace } from "./workspace/workspace.
 import { focusInquire, inquire as inquireState } from "./workspace/inquire.svelte";
 const inquireShowReplace = () => (inquireState.showReplace = true);
 import { absPath, acquireQuery } from "./ipc/workspace";
-import { MD_VIEWS, cycleView, hasViews, isHtml, onViewsChanged, rememberedViews, setView, viewOf, viewsFor } from "./markdown/views.svelte";
+import { MD_VIEWS, cycleView, hasViews, isHtml, isMarkdown, onViewsChanged, rememberedViews, setView, viewOf, viewsFor } from "./markdown/views.svelte";
 import { liveHtmlPreview } from "./ipc/markdown";
 import { gitCommands } from "./git/commands";
 import {
@@ -226,6 +226,9 @@ export function pickIndent() {
     },
   });
 }
+
+/** Words people search for the theme picker with (the palette matches them in any order). */
+export const THEME_KEYWORDS = "colour change switch select set dark light mode appearance";
 
 const SOURCE_LABEL: Record<ThemeSource, string> = { fontaine: "Fontaine", vscode: "VS Code", imported: "Imported" };
 
@@ -476,13 +479,19 @@ export function openPalette(initialQuery = "") {
       // Category goes in the tag column (DESIGN.md section 6); the full "File: Save" still matches.
       label: c.title,
       tag: c.category?.toUpperCase(),
-      keywords: c.category ? `${c.category}: ${c.title}` : undefined,
+      keywords: paletteKeywords(c),
       keys: c.key,
       dim: c.when ? !c.when() : false,
     })),
     onPick: (item) => {
       if (!item) return;
       closeQuickPick();
+      // Unavailable commands are listed dimmed; picking one says so rather than doing nothing.
+      const c = getCommand(item.id);
+      if (c?.when && !c.when()) {
+        notify(`${c.title} isn't available here${c.whenHint ? `: ${c.whenHint}` : "."}`);
+        return;
+      }
       requestAnimationFrame(() => run(item.id));
     },
   });
@@ -613,9 +622,9 @@ export function registerCommands() {
       key: "Alt+Z",
       run: () => updateSettings({ wordWrap: !settings.wordWrap }),
     },
-    { id: "view.theme", title: "Color Theme…", category: "Preferences", key: "Ctrl+K Ctrl+T", run: pickTheme },
-    { id: "theme.import", title: "Import Color Theme…", category: "Preferences", run: importTheme },
-    { id: "theme.remove", title: "Remove Imported Color Theme…", category: "Preferences", run: pickRemoveTheme },
+    { id: "view.theme", title: "Color Theme…", category: "Preferences", keywords: THEME_KEYWORDS, key: "Ctrl+K Ctrl+T", run: pickTheme },
+    { id: "theme.import", title: "Import Color Theme…", category: "Preferences", keywords: "colour vs code", run: importTheme },
+    { id: "theme.remove", title: "Remove Imported Color Theme…", category: "Preferences", keywords: "colour delete", run: pickRemoveTheme },
     { id: "view.density", title: "Density…", category: "Preferences", run: pickDensity },
     { id: "view.zoomIn", title: "Zoom In", category: "View", key: "Ctrl+=", keys: ["Ctrl+Shift+="], run: () => setZoom(layout.zoom + 0.1) },
     { id: "view.zoomOut", title: "Zoom Out", category: "View", key: "Ctrl+-", run: () => setZoom(layout.zoom - 0.1) },
@@ -646,17 +655,38 @@ export function registerCommands() {
       title: "Cycle View (Text, Live, Split, Preview)",
       category: "Preview",
       key: "Ctrl+Shift+V",
+      keywords: "markdown md html toggle",
+      whenHint: "it's for Markdown and HTML files.",
       when: () => hasViews(activeTab()),
       run: () => {
         cycleView(activeTab()!);
         focusEditor();
       },
     },
-    { id: "html.live", title: "Open Live Preview Window", category: "Preview", when: () => isHtml(activeTab()) && !!activeTab()?.path, run: openLiveHtml },
+    {
+      id: "markdown.fullWidth",
+      title: "Toggle Markdown Full Width",
+      category: "Markdown",
+      keywords: "md wide width measure column reading preview live",
+      whenHint: "it's for Markdown files.",
+      when: () => isMarkdown(activeTab()),
+      run: () => updateSettings({ markdownFullWidth: !settings.markdownFullWidth }),
+    },
+    {
+      id: "html.live",
+      title: "Open Live Preview Window",
+      category: "Preview",
+      keywords: "html browser scripts",
+      whenHint: "it's for saved HTML files.",
+      when: () => isHtml(activeTab()) && !!activeTab()?.path,
+      run: openLiveHtml,
+    },
     ...MD_VIEWS.map((v) => ({
       id: `markdown.${v.id}`,
-      title: `Show ${v.label}`,
+      title: v.command,
       category: v.id === "live" ? "Markdown" : "Preview",
+      keywords: v.keywords,
+      whenHint: v.id === "live" ? "it's for Markdown files." : "it's for Markdown and HTML files.",
       when: () => viewsFor(activeTab()).includes(v.id),
       run: () => {
         setView(activeTab()!, v.id);

@@ -7,7 +7,7 @@ export const PREVIEW_CSS = `
 :host { contain: content; }
 .md {
   box-sizing: border-box;
-  max-width: 46rem;
+  max-width: var(--f-md-measure, 96rem);
   margin: 0 auto;
   padding: 28px 32px 30vh;
   font: calc(var(--f-code-size) + 2px)/1.65 var(--f-ui-font);

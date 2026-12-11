@@ -28,8 +28,8 @@ editor. It shows up nowhere else. No wood grain, textures, skeuomorphic drawers 
 ## 2. Layout
 
 ```
-┌ title bar 34 ─ FONTAINE  File Edit View Go Git ─── [ project · branch   Ctrl+P ] ─── ─ □ × ┐
-├ rail 46 ┬ sidebar 256 (resizable) ┬ tabs 36 ───────────────────────────────────────────────┤
+┌ title bar 34 ─ FONTAINE  File Edit View Go Git ─── [ project · branch   Ctrl+P ] ──── ─ □ × ┐
+├ rail 46 ┬ sidebar 256 (resizable) ┬ tabs 36 ────────────────────────────────────────────────┤
 │ Explorer│ DRAWER · PROJECT         │ editor                                                 │
 │ Inquire │ tree rows …       count  │                                                        │
 │ SCM (4) │                    M/A/U │                                                        │
@@ -38,7 +38,7 @@ editor. It shows up nowhere else. No wood grain, textures, skeuomorphic drawers 
 │ Themes  │                          │                                                        │
 │ Settings│                          │                                                        │
 ├─────────┴──────────────────────────┴────────────────────────────────────────────────────────┤
-└ status 26 (brass) ─ branch ↑↓ · changes · indexing… ───── │Ln,Col│Spaces│UTF-8│LF│Lang│ ─────┘
+└ status 26 (brass) ─ branch ↑↓ · changes · indexing… ───── │Ln,Col│Spaces│UTF-8│LF│Lang│ ────┘
 ```
 
 - **Title bar** (custom, `decorations: false`, with native window controls drawn by us):
@@ -280,8 +280,12 @@ that changes:
 - **Markdown views** (M5). A Markdown file shows as Text, Live, Split or Preview; the status bar
   names the view and opens a picker, and Ctrl+Shift+V cycles through them. The last view is
   remembered per file; `markdownDefaultView` (default Text) decides the first.
-  - *Live and Preview read as one page:* the UI face at code size + 2px, line height 1.65, a 46rem
-    measure centred on `--f-paper`, no gutter. Headings step 1.75 / 1.4 / 1.18 / 1.05em at
+  - *Live and Preview read as one page:* the UI face at code size + 2px, line height 1.65, a column of at
+    most 96rem centred on `--f-paper` with 32px side padding, no gutter (`--f-md-measure`). It was
+    46rem (about 80 characters), changed 2026-12-11 at the owner's request for less side margin.
+    "Toggle Markdown Full Width" (setting `markdownFullWidth`) removes the cap. Live always wraps
+    prose to the column (whatever `wordWrap` says); code blocks and tables keep their line breaks,
+    and a code line wider than the column carries its shading with it. Headings step 1.75 / 1.4 / 1.18 / 1.05em at
     weight 650; h1 and h2 in the preview carry a 1px `--f-md-rule` underline. Code (inline and
     blocks) is Cascadia on `--f-md-code-bg` with a 3–4px radius. Links are `--f-link`,
     underlined 1px. Bullets and list numbers are `--f-signal`, the one brass touch in the page;

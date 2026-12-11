@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { closeQuickPick, fuzzy, type PickItem, type QuickPickOptions } from "../lib/ui/overlays.svelte";
+  import { closeQuickPick, rankItems, type PickItem, type QuickPickOptions } from "../lib/ui/overlays.svelte";
 
   let { opts }: { opts: QuickPickOptions } = $props();
 
@@ -33,19 +33,7 @@
 
   function localRows(): Row[] {
     const source = typeof opts.items === "function" ? opts.items(query) : opts.items;
-    const q = query.startsWith(":") ? "" : query.trim();
-    if (!q) return source.slice(0, MAX).map((item) => ({ item, hits: [] }));
-    const scored: (Row & { score: number })[] = [];
-    for (const item of source) {
-      const m = fuzzy(q, item.label);
-      if (m) scored.push({ item, hits: m.hits, score: m.score + 10 });
-      else if (item.keywords || item.detail) {
-        const k = fuzzy(q, `${item.keywords ?? ""} ${item.detail ?? ""}`);
-        if (k) scored.push({ item, hits: [], score: k.score });
-      }
-    }
-    scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, MAX);
+    return rankItems(query.startsWith(":") ? "" : query, source, MAX);
   }
 
   const rows: Row[] = $derived.by(() => {
@@ -80,10 +68,14 @@
   });
 
   function accept(i = index) {
+    // Read everything first: `opts` is a live prop on quickPick.current, which closing sets to
+    // null, so touching it (or `rows`, derived from it) after closeQuickPick() throws.
+    const { onPick, acceptQuery } = opts;
     const row = rows[i];
-    if (!row && !opts.acceptQuery) return;
+    const q = query;
+    if (!row && !acceptQuery) return;
     closeQuickPick();
-    opts.onPick(row?.item ?? null, query);
+    onPick(row?.item ?? null, q);
   }
 
   function onKey(e: KeyboardEvent) {

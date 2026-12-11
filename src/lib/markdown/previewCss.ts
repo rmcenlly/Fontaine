@@ -71,3 +71,15 @@ details > summary { cursor: pointer; font-weight: 600; }
 .error { color: var(--f-error); }
 ::selection { background: var(--f-selection); }
 `;
+
+/**
+ * HTML preview: the page's own look, not Fontaine's. The wrapper stands in for `<html>` and
+ * `<body>` (their selectors are re-pointed in Rust) with the browser's defaults: white page,
+ * black serif text, an 8px body margin. The page's own styles come after and win.
+ */
+export const HTML_PREVIEW_CSS = `
+:host { contain: content; }
+.html-root { all: initial; display: block; min-height: 100%; background: #fff; color: #000; color-scheme: light; }
+.html-body { display: block; margin: 8px; font: 16px "Times New Roman", serif; line-height: normal; }
+.error { color: #b00020; font: 13px var(--f-ui-font); }
+`;

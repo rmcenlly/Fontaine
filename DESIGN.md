@@ -257,6 +257,20 @@ that changes:
     the preview puts the cursor on that source line.
   - Remote images are never fetched (the CSP allows only the app and local files); they show
     their alt text in `--f-secondary` italic, as do missing local images.
+- **HTML preview** (M5b). An HTML file offers Text, Split and Preview. The preview is the page
+  as a browser would show it with scripts off, not a Fontaine page: white, black text, the
+  browser's default serif and 8px margin, then the page's own and linked styles. So it's the one
+  place where the theme stops, the way a document view should. Split shares the Markdown rule and
+  scroll link. "Open Live Preview Window" is a plain OS window titled `<file> · Live preview`,
+  scripts on, reloading on save.
+- **PDF viewer** (M5b). A read-only tab. A 32px toolbar in `--f-chrome-2` with a 1px
+  `--f-chrome-edge` rule below: "Page [n] of N" on the left (the field takes a number and jumps),
+  then zoom −, the percentage in `--f-chrome-dim` tabular figures, zoom +, and "Fit width" on the
+  right, filled with `--f-tab-bg` while it's on. Pages are white sheets on `--f-paper`, 14px
+  apart, with a 1px-3px `--f-shadow` lift: the paper metaphor, with no frame or border. Text is
+  selectable through an invisible text layer; selection is a translucent blue so it reads on any
+  page colour. The status bar shows none of its file cells for a PDF: position, encoding and
+  language mean nothing there, and the page count lives in the toolbar.
 - **Inquire file rows** carry their match count in the same mono data column as tree rows
   (`--f-chrome-dim`, tabular), not a badge: brass pills belong to the rail.
 

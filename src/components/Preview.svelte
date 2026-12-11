@@ -1,10 +1,13 @@
 <script lang="ts">
   /**
-   * The rendered Markdown page, beside the editor (split) or on its own (preview). Rust renders and
-   * sanitises the HTML; it goes into a shadow root so its styles can't leak into the app and the
-   * app's can't leak in (no iframe, so no extra renderer process). Code blocks are highlighted
-   * here with the editor's own language packs and theme. In split view the two panes scroll
-   * together, anchored on the `data-sourcepos` line numbers comrak puts on every block.
+   * The rendered page of a Markdown or HTML file, beside the editor (split) or on its own
+   * (preview). Rust renders and sanitises the HTML; it goes into a shadow root so its styles
+   * can't leak into the app and the app's can't leak in (no iframe, so no extra renderer
+   * process). Nothing runs: HTML pages lose their scripts (the live preview window runs them).
+   *
+   * Markdown: code blocks are highlighted with the editor's own packs and theme, and in split view
+   * the panes scroll together, anchored on the `data-sourcepos` lines comrak puts on every block.
+   * HTML has no source positions, so split view scrolls proportionally.
    */
   import { onMount } from "svelte";
   import { StyleModule } from "style-mod";
@@ -12,18 +15,22 @@
   import { editorRef } from "../lib/app.svelte";
   import { getDocState, onDocEdited, type Tab } from "../lib/tabs/tabs.svelte";
   import { dirname } from "../lib/ipc/files";
-  import { allowPreviewDir, imageUrl, markdownRender } from "../lib/ipc/markdown";
+  import { allowPreviewDir, htmlRender, imageUrl, markdownRender } from "../lib/ipc/markdown";
+  import { isMarkdown } from "../lib/markdown/views.svelte";
   import { codeLanguageId, loadLanguageSupport } from "../lib/editor/languagePacks";
   import { editorHighlight, themeState } from "../lib/theme/runtime.svelte";
   import { taskToggle } from "../lib/editor/markdownLive";
   import { followLink } from "../lib/markdown/links";
-  import { PREVIEW_CSS } from "../lib/markdown/previewCss";
+  import { HTML_PREVIEW_CSS, PREVIEW_CSS } from "../lib/markdown/previewCss";
 
   let { tab, split }: { tab: Tab; split: boolean } = $props();
 
   let host: HTMLDivElement;
   let shadow: ShadowRoot;
   let article: HTMLElement;
+  let styleEl: HTMLStyleElement;
+  /** Markdown, or an HTML page (no source positions: proportional scroll sync). */
+  const md = $derived(isMarkdown(tab));
   let seq = 0;
   let renderedId = "";
   /** Block elements and the source line each starts on, in document order. */
@@ -39,10 +46,14 @@
     const mine = ++seq;
     const baseDir = tab.path ? dirname(tab.path) : null;
     if (baseDir) await allowPreviewDir(baseDir);
-    const html = await markdownRender(state.sliceDoc()).catch((e) => `<p class="error">Couldn't render: ${String(e)}</p>`);
+    const asMd = md;
+    const source = state.sliceDoc();
+    const html = await (asMd ? markdownRender(source) : htmlRender(source, tab.path)).catch((e) => `<p class="error">Couldn't render: ${String(e)}</p>`);
     if (mine !== seq || id !== tab.id) return;
     const keep = renderedId === id ? host.scrollTop : null;
-    article.innerHTML = html;
+    styleEl.textContent = asMd ? PREVIEW_CSS : HTML_PREVIEW_CSS;
+    article.className = asMd ? "md" : "html-root";
+    article.innerHTML = asMd ? html : `<div class="html-body">${html}</div>`;
     renderedId = id;
     fixUp(baseDir);
     collectAnchors();
@@ -64,6 +75,7 @@
         img.replaceWith(missing(/^https?:/i.test(src) ? `${img.alt || "Image"}: remote images aren't loaded` : img.alt || src));
       }
     }
+    if (!md) return;
     for (const box of article.querySelectorAll<HTMLInputElement>("input[type=checkbox]")) {
       box.disabled = false;
       box.tabIndex = -1;
@@ -79,6 +91,7 @@
   }
 
   async function highlightBlocks(mine: number) {
+    if (!md) return;
     const style = editorHighlight();
     if (style.module) StyleModule.mount(shadow, style.module);
     for (const code of article.querySelectorAll<HTMLElement>("pre > code[class*='language-']")) {
@@ -174,6 +187,12 @@
   };
 
   function syncFromEditor() {
+    if (!md) {
+      const s = editorRef.view?.scrollDOM;
+      if (!s || editorRef.view!.state !== getDocState(tab.id)) return;
+      host.scrollTop = (s.scrollTop / Math.max(1, s.scrollHeight - s.clientHeight)) * (host.scrollHeight - host.clientHeight);
+      return;
+    }
     const line = editorTopLine();
     if (line === null) return;
     host.scrollTop = offsetForLine(line);
@@ -188,6 +207,11 @@
     if (!split || !claim("preview")) return;
     const view = editorRef.view;
     if (!view || view.state !== getDocState(tab.id)) return;
+    if (!md) {
+      const s = view.scrollDOM;
+      s.scrollTop = (host.scrollTop / Math.max(1, host.scrollHeight - host.clientHeight)) * (s.scrollHeight - s.clientHeight);
+      return;
+    }
     const line = lineForOffset(host.scrollTop);
     const n = Math.max(1, Math.min(view.state.doc.lines, Math.floor(line)));
     const blk = view.lineBlockAt(view.state.doc.line(n).from);
@@ -204,7 +228,7 @@
 
   function onClick(e: MouseEvent) {
     const target = e.composedPath()[0] as HTMLElement;
-    const box = target.closest?.("input[type=checkbox]");
+    const box = md ? target.closest?.("input[type=checkbox]") : null;
     if (box) {
       e.preventDefault();
       toggleTask(sourceLine(box));
@@ -254,12 +278,12 @@
 
   onMount(() => {
     shadow = host.attachShadow({ mode: "open" });
-    const style = document.createElement("style");
-    style.textContent = PREVIEW_CSS;
+    styleEl = document.createElement("style");
     article = document.createElement("article");
-    article.className = "md";
-    shadow.append(style, article);
+    shadow.append(styleEl, article);
     shadow.addEventListener("click", onClick as EventListener);
+    // A form in a previewed page must never navigate the app.
+    shadow.addEventListener("submit", (e) => e.preventDefault());
     shadow.addEventListener("dblclick", onDblClick as EventListener);
     const offEdit = onDocEdited((id) => id === tab.id && scheduleRender());
     const ro = new ResizeObserver(() => (tops = null));
@@ -278,6 +302,7 @@
   $effect(() => {
     void tab.id;
     void tab.loaded;
+    void md;
     if (shadow && tab.loaded) render();
   });
 
@@ -289,7 +314,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="preview" class:split bind:this={host} onscroll={onPreviewScroll} tabindex="0" role="document" aria-label="Preview of {tab.title}"></div>
+<div class="preview" class:split class:page={!md} bind:this={host} onscroll={onPreviewScroll} tabindex="0" role="document" aria-label="Preview of {tab.title}"></div>
 
 <style>
   .preview {
@@ -300,6 +325,10 @@
     color: var(--f-text);
     outline: none;
     user-select: text;
+  }
+  /* An HTML page brings its own white canvas, whatever the theme. */
+  .preview.page {
+    background: #fff;
   }
   .preview:focus-visible {
     box-shadow: inset 0 0 0 1px var(--f-focus);

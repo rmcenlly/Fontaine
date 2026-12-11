@@ -5,7 +5,9 @@ mod bench;
 mod fs;
 mod inquire;
 mod jobs;
+mod html;
 mod launch;
+mod pdf;
 mod markdown;
 mod state;
 mod store;
@@ -90,6 +92,10 @@ pub fn run() {
             app_ready,
             launch::launch_paths,
             markdown::markdown_render,
+            html::html_render,
+            html::live_preview_open,
+            html::live_preview_reload,
+            pdf::pdf_read,
             markdown::preview_allow_dir,
             markdown::open_external,
             launch::launch_take_pending,

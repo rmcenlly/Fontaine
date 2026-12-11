@@ -3,6 +3,10 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 /** GFM to sanitised HTML with `data-sourcepos` on every block (src-tauri/src/markdown.rs). */
 export const markdownRender = (text: string) => invoke<string>("markdown_render", { text });
 export const openExternal = (url: string) => invoke<void>("open_external", { url });
+/** Sanitised HTML (no scripts), local stylesheets inlined, `html`/`body` selectors re-pointed. */
+export const htmlRender = (text: string, path: string | null) => invoke<string>("html_render", { text, path });
+export const liveHtmlPreview = (path: string) => invoke<void>("live_preview_open", { path });
+export const reloadLiveHtmlPreview = (path: string) => invoke<void>("live_preview_reload", { path });
 
 const allowed = new Set<string>();
 /** Lets local images under `dir` load in the preview (once per folder per run). */

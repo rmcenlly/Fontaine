@@ -1,13 +1,14 @@
 /**
- * Which view each Markdown file shows: text, live (rendered while you edit), split (editor and
- * synced preview) or preview. The last view is remembered per file (most recent 300) in
- * `state.json`; a file seen for the first time uses the `markdownDefaultView` setting.
+ * Which view each previewable file shows. Markdown has text, live (rendered while you edit),
+ * split (editor and synced preview) and preview; HTML has text, split and preview. The last view
+ * is remembered per file (most recent 300) in `state.json`; a Markdown file seen for the first
+ * time uses the `markdownDefaultView` setting, an HTML file opens as text.
  */
 import type { MdView, Tab } from "../tabs/tabs.svelte";
 import { settings } from "../settings.svelte";
 
 export const MD_VIEWS: { id: MdView; label: string; detail: string }[] = [
-  { id: "text", label: "Text", detail: "Markdown source" },
+  { id: "text", label: "Text", detail: "the source" },
   { id: "live", label: "Live", detail: "rendered as you edit; the line you're on shows its syntax" },
   { id: "split", label: "Split", detail: "source beside a preview that scrolls with it" },
   { id: "preview", label: "Preview", detail: "rendered page only" },
@@ -21,12 +22,28 @@ export function isMarkdown(tab: Tab | null | undefined): tab is Tab {
   return !!tab && tab.languageId === "markdown" && !tab.large && !tab.binary;
 }
 
-/** The view to show for a tab. Anything that isn't Markdown is text. */
+export function isHtml(tab: Tab | null | undefined): tab is Tab {
+  return !!tab && tab.languageId === "html" && !tab.large && !tab.binary;
+}
+
+/** Views a tab offers; none for files that have no preview. */
+export function viewsFor(tab: Tab | null | undefined): MdView[] {
+  if (isMarkdown(tab)) return ["text", "live", "split", "preview"];
+  if (isHtml(tab)) return ["text", "split", "preview"];
+  return [];
+}
+
+export function hasViews(tab: Tab | null | undefined): tab is Tab {
+  return viewsFor(tab).length > 0;
+}
+
+/** The view to show for a tab. Anything without a preview is text. */
 export function viewOf(tab: Tab | null | undefined): MdView {
-  if (!isMarkdown(tab)) return "text";
-  if (tab.mdView) return tab.mdView;
-  const saved = tab.path ? remembered.get(tab.path.toLowerCase()) : undefined;
-  return saved ?? settings.markdownDefaultView;
+  const allowed = viewsFor(tab);
+  if (!allowed.length) return "text";
+  const ok = (v: MdView | null | undefined) => (v && allowed.includes(v) ? v : null);
+  const saved = tab!.path ? remembered.get(tab!.path.toLowerCase()) : undefined;
+  return ok(tab!.mdView) ?? ok(saved) ?? (isMarkdown(tab) ? settings.markdownDefaultView : "text");
 }
 
 export function setView(tab: Tab, view: MdView) {
@@ -39,9 +56,10 @@ export function setView(tab: Tab, view: MdView) {
   viewsChanged?.();
 }
 
-/** Ctrl+Shift+V: Text → Live → Split → Preview → Text. */
+/** Ctrl+Shift+V: Text → Live → Split → Preview → Text (HTML skips Live). */
 export function cycleView(tab: Tab) {
-  const order = MD_VIEWS.map((v) => v.id);
+  const order = viewsFor(tab);
+  if (!order.length) return;
   setView(tab, order[(order.indexOf(viewOf(tab)) + 1) % order.length]);
 }
 

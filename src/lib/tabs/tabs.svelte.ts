@@ -57,6 +57,8 @@ export interface Tab {
   noteId: string | null;
   /** Markdown only: text, live (rendered while editing), split (editor and preview) or preview. */
   mdView: MdView | null;
+  /** A PDF, shown in the read-only viewer (no editor state). */
+  pdf: boolean;
 }
 
 export type MdView = "text" | "live" | "split" | "preview";
@@ -153,6 +155,7 @@ function blankTab(partial: Partial<Tab>): Tab {
     tabSize: settings.tabSize,
     noteId: null,
     mdView: null,
+    pdf: false,
     ...languageFields(partial.path ?? null),
     ...partial,
   };
@@ -411,6 +414,13 @@ export async function loadTab(id: string, opts: { encoding?: string; keepView?: 
   const tab = getTab(id);
   if (!tab) return;
   if (!tab.path) return loadNote(tab);
+  if (/\.pdf$/i.test(tab.path)) {
+    // PDFs open in the viewer; it reads the bytes itself.
+    Object.assign(tab, { pdf: true, loaded: true, loading: false, readonly: true, binary: false, error: null, language: "PDF", languageId: "pdf" });
+    restoreBackups.delete(id);
+    if (tabsState.activeId === id) emitActive();
+    return;
+  }
   tab.loading = true;
   // A tab restored after a hot exit may have unsaved edits waiting in a backup.
   const backup = restoreBackups.delete(id) ? await readBackup(tab.path) : null;

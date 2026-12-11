@@ -63,6 +63,15 @@ foreach ($k in $md.Keys) { Write-Fixture $k $md[$k] }
 New-Item -ItemType Directory (Join-Path $dir 'img') | Out-Null
 Write-Fixture 'img/dot.png' ([Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='))
 
+# M5b: an HTML page with inline and linked styles, a local image, a script and handlers.
+New-Item -ItemType Directory (Join-Path $dir 'css') | Out-Null
+& "$PSScriptRoot/../bench/make-pdf.ps1" -Out (Join-Path $dir 'doc.pdf') -Pages 3 | Out-Null
+Write-Fixture 'css/page.css' (Bytes ".note { color: rgb(200, 0, 0); }`n")
+Write-Fixture 'page.html' (Bytes ("<!doctype html>`n<html><head><title>Page</title><link rel=`"stylesheet`" href=`"css/page.css`">`n" +
+  "<style>body { font-family: Georgia, serif; }</style>`n<script>window.pwned = true; document.title = 'pwned';</script></head>`n" +
+  "<body onload=`"window.pwned = true`"><h1>Hello</h1><p class=`"note`" onclick=`"window.pwned = true`">Styled note</p>`n" +
+  "<img src=`"img/dot.png`" alt=`"dot`"><form><input value=`"x`"><button>Go</button></form></body></html>`n"))
+
 $untouchedMtime = (Get-Item (Join-Path $dir 'untouched.txt')).LastWriteTimeUtc
 
 # Run --------------------------------------------------------------------------------------------

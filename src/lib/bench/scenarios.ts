@@ -159,3 +159,55 @@ export async function shot(view: string, dir: string, files: string[]) {
     if (tab) setView(tab, view.slice(3) as "live" | "split" | "preview");
   }
 }
+
+/**
+ * M5b document views: open a PDF or an HTML file in preview and
+ * report the time to the first painted page. pdf.js then scrolls through the whole document, so the
+ * memory reading (taken by the harness while the app stays open) includes whatever paging leaves
+ * behind, not just page one.
+ */
+export async function benchDocView(kind: "pdf-js" | "pdf-js-open" | "html-preview", file: string) {
+  const t0 = performance.now();
+  if (kind === "html-preview") {
+    const { setView } = await import("../markdown/views.svelte");
+    const { activeTab } = await import("../tabs/tabs.svelte");
+    await openPath(file);
+    const tab = activeTab()!;
+    setView(tab, "preview");
+    try {
+      await until(() => !!document.querySelector(".preview")?.shadowRoot?.querySelector(".html-body"), 20000);
+    } catch {
+      const host = document.querySelector(".preview");
+      throw new Error(`no preview: loaded=${tab.loaded} lang=${tab.languageId} view=${tab.mdView} large=${tab.large} host=${!!host} shadow=${!!host?.shadowRoot} html=${host?.shadowRoot?.innerHTML.slice(0, 200)}`);
+    }
+    await frame();
+    return { firstPaintMs: performance.now() - t0 };
+  }
+  const painted = new Promise<{ ms: number; pages: number }>((r) =>
+    window.addEventListener("fontaine:pdf-painted", (e) => r((e as CustomEvent).detail), { once: true }),
+  );
+  await openPath(file);
+  const first = await painted;
+  const firstPaintMs = performance.now() - t0;
+  let scrollMs = 0;
+  if (kind === "pdf-js") {
+    const scroller = document.querySelector<HTMLElement>(".pdf .scroll")!;
+    const s0 = performance.now();
+    while (scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2) {
+      scroller.scrollTop += scroller.clientHeight;
+      await frame();
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    scrollMs = performance.now() - s0;
+    scroller.scrollTop = 0;
+    await new Promise((r) => setTimeout(r, 500));
+  } else {
+    await new Promise((r) => setTimeout(r, 1500)); // neighbours render
+  }
+  // Only with --js-flags=--expose-gc (bench.ps1 -WebviewArgs): separates garbage from retention.
+  const gc = (window as unknown as { gc?: () => void }).gc;
+  if (gc) for (let n = 0; n < 3; n++) (gc(), await new Promise((r) => setTimeout(r, 200)));
+  const canvases = [...document.querySelectorAll<HTMLCanvasElement>(".pdf canvas")];
+  const canvasMB = canvases.reduce((n, c) => n + (c.width * c.height * 4) / 2 ** 20, 0);
+  return { firstPaintMs, scrollMs, pages: first.pages, canvases: canvases.length, canvasMB, dpr: window.devicePixelRatio, gc: !!gc };
+}

@@ -41,6 +41,7 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "lucide": "^1.89.0",
+    "pdfjs-dist": "^6.5.438",
     "style-mod": "^4.1.5"
   },
   "devDependencies": {

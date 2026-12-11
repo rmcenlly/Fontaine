@@ -32,6 +32,8 @@ $budgets = [ordered]@{
   # navigation start to interactive; the total is reported against the measured baseline.
   startupShareMs = 250; startupTotalBaselineMs = 950; idleMemoryMB = 120; workspaceMemoryMB = 250; openLargeMs = 300
   inquireFirstMs = 150; acquireKeystrokeMs = 16; installerMB = 10
+  # M5b: a document view open stays within the workspace budget.
+  docViewMemoryMB = 250
 }
 
 function Want($name) { -not $Only -or $Only -contains $name }
@@ -172,6 +174,38 @@ if (Want 'acquire') {
   }
 }
 
+# Document views (M5b): HTML preview and the 100-page PDF, opened and paged through ----------------------
+foreach ($kind in 'html-preview', 'pdf-js-open', 'pdf-js') {
+  if (-not (Want $kind)) { continue }
+  if ($kind -eq 'html-preview') {
+    $file = Join-Path $Fixtures 'bench-page.html'
+    if (-not (Test-Path $file)) {
+      # A long, styled article: headings, paragraphs, lists and tables, about 300 KB.
+      $sb = [System.Text.StringBuilder]::new()
+      [void]$sb.Append('<!doctype html><html><head><meta charset="utf-8"><title>Bench page</title><style>body{font:16px/1.5 Georgia,serif;max-width:46em;margin:2em auto;color:#222}h2{border-bottom:1px solid #ccc}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:2px 6px}.note{background:#fffbe6;padding:.5em 1em}</style></head><body>')
+      for ($i = 1; $i -le 200; $i++) {
+        [void]$sb.Append("<h2 id=""s$i"">Section $i</h2><p>Lorem ipsum dolor sit amet, <em>consectetur</em> adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud <a href=""#s$($i+1)"">exercitation</a> ullamco laboris nisi ut aliquip ex ea commodo consequat.</p><ul><li>First point</li><li>Second <code>point()</code></li></ul><p class=""note"">Note $i.</p>`n")
+        if ($i % 10 -eq 0) { [void]$sb.Append('<table><tr><th>A</th><th>B</th><th>C</th></tr>' + ("<tr><td>1</td><td>2</td><td>3</td></tr>`n" * 12) + "</table>`n") }
+      }
+      [void]$sb.Append('</body></html>')
+      [IO.File]::WriteAllText($file, $sb.ToString())
+    }
+  } else {
+    $file = Join-Path $Fixtures 'bench-100.pdf'
+    if (-not (Test-Path $file)) { & "$PSScriptRoot/make-pdf.ps1" | Out-Null }
+  }
+  $r = Start-Scenario $kind @{ FONTAINE_BENCH_FILE = $file }
+  $rep = Wait-Report $r 120000
+  Start-Sleep -Seconds $IdleSettleSeconds
+  $mem = & "$PSScriptRoot/memory.ps1" -RootPid $r.proc.Id
+  Stop-Fontaine $r.proc
+  $results.scenarios.$kind = [ordered]@{
+    privateWorkingSetMB = $mem.privateWorkingSetMB; privateBytesMB = $mem.privateBytesMB; processCount = $mem.processCount
+    firstPaintMs = [math]::Round([double]$rep.firstPaintMs, 0); scrollMs = [math]::Round([double]$rep.scrollMs, 0)
+    canvases = $rep.canvases; canvasMB = $rep.canvasMB; dpr = $rep.dpr; error = $rep.error; processes = $mem.processes
+  }
+}
+
 # Installer size -------------------------------------------------------------------------------
 if (Want 'installer') {
   $nsis = Get-ChildItem "$PSScriptRoot/../../src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue |
@@ -195,6 +229,11 @@ if ($s.workspace) { $rows += [pscustomobject]@{ Metric = "50k workspace + 10 tab
 if ($s.workspace) { $rows += [pscustomobject]@{ Metric = "50k index walk"; Value = "$($s.workspace.indexMs) ms ($($s.workspace.indexed) files)"; Budget = 'n/a'; Pass = 'n/a' } }
 if ($s.inquire) { $rows += [pscustomobject]@{ Metric = 'Inquire first results (worst query)'; Value = "$($s.inquire.firstResultMs) ms"; Budget = "< $($budgets.inquireFirstMs) ms"; Pass = $s.inquire.firstResultMs -lt $budgets.inquireFirstMs } }
 if ($s.acquire) { $rows += [pscustomobject]@{ Metric = 'Acquire per keystroke (p95)'; Value = "$($s.acquire.p95Ms) ms (p50 $($s.acquire.p50Ms), max $($s.acquire.maxMs))"; Budget = "< $($budgets.acquireKeystrokeMs) ms"; Pass = $s.acquire.p95Ms -lt $budgets.acquireKeystrokeMs } }
+foreach ($kind in 'html-preview', 'pdf-js-open', 'pdf-js') {
+  if (-not $s.$kind) { continue }
+  $label = @{ 'html-preview' = 'HTML preview open'; 'pdf-js-open' = '100-page PDF, pdf.js, first page'; 'pdf-js' = '100-page PDF, pdf.js, after paging through' }[$kind]
+  $rows += [pscustomobject]@{ Metric = "$label memory"; Value = "$($s.$kind.privateWorkingSetMB) MB ($($s.$kind.processCount) procs, first paint $($s.$kind.firstPaintMs) ms)"; Budget = "< $($budgets.docViewMemoryMB) MB"; Pass = $s.$kind.privateWorkingSetMB -lt $budgets.docViewMemoryMB }
+}
 if ($s.installer -and $s.installer.sizeMB) { $rows += [pscustomobject]@{ Metric = 'Installer size'; Value = "$($s.installer.sizeMB) MB"; Budget = "< $($budgets.installerMB) MB"; Pass = $s.installer.sizeMB -lt $budgets.installerMB } }
 
 $rows | Format-Table -AutoSize | Out-String | Write-Host

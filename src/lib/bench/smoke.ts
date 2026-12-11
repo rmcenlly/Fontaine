@@ -253,5 +253,37 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
     setView(tab, "text");
   });
 
+  /* ---- M5b: HTML preview ---- */
+  await step("html-preview-static", async () => {
+    const tab = await open(dir, "page.html");
+    check(tab.languageId === "html", `language was ${tab.languageId}`);
+    setView(tab, "preview");
+    let root: ShadowRoot | null | undefined = null;
+    await until(() => !!(root = document.querySelector(".preview")?.shadowRoot)?.querySelector(".html-body p"), "the HTML preview");
+    const body = root!.querySelector(".html-body") as HTMLElement;
+    check(!root!.querySelector("script"), "a script element reached the preview");
+    check(![...root!.querySelectorAll("*")].some((el) => [...el.attributes].some((a) => a.name.startsWith("on"))), "an event handler reached the preview");
+    // Inline <style> (with `body` re-pointed) and the linked local stylesheet both apply.
+    check(getComputedStyle(body).fontFamily.includes("Georgia"), `body font was ${getComputedStyle(body).fontFamily}`);
+    const note = root!.querySelector(".note") as HTMLElement;
+    check(getComputedStyle(note).color === "rgb(200, 0, 0)", `linked stylesheet not applied: ${getComputedStyle(note).color}`);
+    check(!!root!.querySelector("img[src^='http://asset.localhost']"), "local image did not go through the asset protocol");
+    check(document.title !== "pwned" && !(window as unknown as { pwned?: boolean }).pwned, "a script ran");
+    setView(tab, "text");
+    check(!tab.dirty, "previewing marked the file unsaved");
+  });
+
+  /* ---- M5b: PDF viewer (pdf.js) ---- */
+  await step("pdf-view", async () => {
+    await openPath(`${dir}\\doc.pdf`);
+    const tab = activeTab()!;
+    await until(() => tab.loaded, "doc.pdf loaded");
+    check(tab.pdf && tab.readonly, "the PDF did not open as a read-only viewer tab");
+    await until(() => document.querySelectorAll(".pdf .page").length === 3, "three page boxes");
+    await until(() => !!document.querySelector(".pdf .page canvas"), "a painted page");
+    await until(() => (document.querySelector(".pdf .textLayer")?.textContent ?? "").includes("Section 1"), "the text layer");
+    check(!!document.querySelector(".surface.hidden"), "the text editor showed for a PDF");
+  });
+
   return { steps };
 }

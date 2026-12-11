@@ -10,14 +10,18 @@
   let { onPainted }: { onPainted?: (tabId: string) => void } = $props();
 
   const tab = $derived(activeTab());
-  const showEditor = $derived(!!tab && tab.loaded && !tab.binary && !tab.error);
+  const showEditor = $derived(!!tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf);
   const view = $derived(viewOf(tab));
   const withPreview = $derived(showEditor && (view === "split" || view === "preview"));
 
   // The preview (and the code it pulls in) loads the first time a Markdown preview is shown.
   let Preview = $state<Component<{ tab: NonNullable<typeof tab>; split: boolean }> | null>(null);
+  let PdfView = $state<Component<{ tab: NonNullable<typeof tab> }> | null>(null);
   $effect(() => {
-    if (withPreview && !Preview) import("./MarkdownPreview.svelte").then((m) => (Preview = m.default));
+    if (tab?.pdf && !PdfView) import("./PdfView.svelte").then((m) => (PdfView = m.default));
+  });
+  $effect(() => {
+    if (withPreview && !Preview) import("./Preview.svelte").then((m) => (Preview = m.default));
   });
 
   async function openBinaryAsText() {
@@ -50,6 +54,10 @@
       <div class="pane view"><Preview {tab} split={view === "split"} /></div>
     {/if}
   </div>
+
+  {#if tab?.pdf && PdfView}
+    {#key tab.id}<PdfView {tab} />{/key}
+  {/if}
 
   {#if !tab}
     <div class="empty home">

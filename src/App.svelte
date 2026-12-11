@@ -81,6 +81,19 @@
       if (cfg.scenario !== "workspace") await quit();
       return true;
     }
+    if (["pdf-js", "pdf-js-open", "html-preview"].includes(cfg.scenario) && cfg.file) {
+      const { benchDocView } = await import("./lib/bench/scenarios");
+      markReady();
+      await new Promise((r) => setTimeout(r, 300));
+      let report: object;
+      try {
+        report = await benchDocView(cfg.scenario as "pdf-js", cfg.file);
+      } catch (e) {
+        report = { error: String(e) };
+      }
+      await benchReport({ scenario: cfg.scenario, ...report });
+      return true; // stays open for the memory reading
+    }
     if (cfg.scenario.startsWith("shot-") && cfg.workspace) {
       const { shot } = await import("./lib/bench/scenarios");
       markReady();
@@ -111,6 +124,8 @@
       const name = basename(path).toLowerCase();
       if (name === "settings.json" && path.toLowerCase().includes("com.fontaine.editor")) reloadSettings().then(applyTheme);
       if (name === "colors.json" && path.toLowerCase().includes("com.fontaine.editor")) reloadColorOverrides();
+      // The live HTML preview window follows saves (it shows the file as saved).
+      if (/\.x?html?$/.test(name)) void import("./lib/ipc/markdown").then((m) => m.reloadLiveHtmlPreview(path).catch(() => {}));
     });
 
     // Right-click "Open with Fontaine" while Fontaine is already open lands here, in this window.

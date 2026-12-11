@@ -36,7 +36,8 @@ import { closeFolder, openFolderDialog, workspace } from "./workspace/workspace.
 import { focusInquire, inquire as inquireState } from "./workspace/inquire.svelte";
 const inquireShowReplace = () => (inquireState.showReplace = true);
 import { absPath, acquireQuery } from "./ipc/workspace";
-import { MD_VIEWS, cycleView, isMarkdown, onViewsChanged, rememberedViews, setView, viewOf } from "./markdown/views.svelte";
+import { MD_VIEWS, cycleView, hasViews, isHtml, onViewsChanged, rememberedViews, setView, viewOf, viewsFor } from "./markdown/views.svelte";
+import { liveHtmlPreview } from "./ipc/markdown";
 import {
   confirmDeleteSession,
   onSessionChanged,
@@ -309,22 +310,34 @@ export function pickLanguage() {
   });
 }
 
-/** Markdown view picker (status bar): text, live, split or preview. */
+/** View picker (status bar): text, live (Markdown), split or preview; HTML adds a live window. */
 export function pickMdView() {
   const tab = activeTab();
-  if (!isMarkdown(tab)) return;
+  if (!hasViews(tab)) return;
   const cur = viewOf(tab);
+  const views = MD_VIEWS.filter((v) => viewsFor(tab).includes(v.id));
+  const items: PickItem[] = views.map((v) => ({ id: v.id, label: v.label, detail: v.detail, tag: v.id === cur ? "CURRENT" : undefined }));
+  if (isHtml(tab) && tab.path) items.push({ id: "::live", label: "Live preview window", detail: "runs the page's scripts in a separate window; reloads on save" });
   openQuickPick({
-    title: "Markdown view",
+    title: isHtml(tab) ? "HTML view" : "Markdown view",
     placeholder: "Show this file as…",
     noun: "views",
-    initialIndex: MD_VIEWS.findIndex((v) => v.id === cur),
-    items: MD_VIEWS.map((v) => ({ id: v.id, label: v.label, detail: v.detail, tag: v.id === cur ? "CURRENT" : undefined })),
+    initialIndex: Math.max(0, views.findIndex((v) => v.id === cur)),
+    items,
     onPick: (item) => {
+      if (item?.id === "::live") return void openLiveHtml();
       if (item) setView(tab, item.id as (typeof MD_VIEWS)[number]["id"]);
       focusEditor();
     },
   });
+}
+
+/** HTML: the page with its scripts running, in a window of its own (a second renderer). */
+export async function openLiveHtml() {
+  const tab = activeTab();
+  if (!isHtml(tab) || !tab.path) return;
+  if (tab.dirty) notify("The live preview shows the file as saved. Save to see your changes.");
+  await liveHtmlPreview(tab.path).catch((e) => notify(`Couldn't open the live preview: ${e}`, "error"));
 }
 
 export function pickDensity() {
@@ -608,19 +621,20 @@ export function registerCommands() {
     {
       id: "markdown.cycle",
       title: "Cycle View (Text, Live, Split, Preview)",
-      category: "Markdown",
+      category: "Preview",
       key: "Ctrl+Shift+V",
-      when: () => isMarkdown(activeTab()),
+      when: () => hasViews(activeTab()),
       run: () => {
         cycleView(activeTab()!);
         focusEditor();
       },
     },
+    { id: "html.live", title: "Open Live Preview Window", category: "Preview", when: () => isHtml(activeTab()) && !!activeTab()?.path, run: openLiveHtml },
     ...MD_VIEWS.map((v) => ({
       id: `markdown.${v.id}`,
       title: `Show ${v.label}`,
-      category: "Markdown",
-      when: () => isMarkdown(activeTab()),
+      category: v.id === "live" ? "Markdown" : "Preview",
+      when: () => viewsFor(activeTab()).includes(v.id),
       run: () => {
         setView(activeTab()!, v.id);
         focusEditor();

@@ -3,8 +3,9 @@
   import { EditorView } from "@codemirror/view";
   import { EditorState } from "@codemirror/state";
   import { editorRef } from "../lib/app.svelte";
-  import { getDocState, onActiveDocChange, scrollTops, setDocState, takeRestore, tabsState, type Tab } from "../lib/tabs/tabs.svelte";
-  import { highlightC, highlightExt, languageC, liveC, wrapC, wrapExt } from "../lib/editor/setup";
+  import { getDocState, getTab, onActiveDocChange, scrollTops, setDocState, takeRestore, tabsState, type Tab } from "../lib/tabs/tabs.svelte";
+  import { baseText, entryAt, git, relPath, setIndexText } from "../lib/git/git.svelte";
+  import { gitC, highlightC, highlightExt, languageC, liveC, wrapC, wrapExt } from "../lib/editor/setup";
   import type { Extension } from "@codemirror/state";
   import { activeTab } from "../lib/tabs/tabs.svelte";
   import { dirname } from "../lib/ipc/files";
@@ -47,6 +48,7 @@
     setDocState(tab.id, synced);
     syncLanguage(tab);
     syncLive(tab);
+    syncGit(tab);
     const restore = takeRestore(tab.id);
     if (restore) {
       const len = synced.doc.length;
@@ -103,6 +105,68 @@
     view.dispatch({ effects: liveC.reconfigure([liveExt, mod.liveBaseDir.of(dir), mod.liveImageUrl.of(imageUrl)]) });
     liveDirs.set(view.state, dir);
   }
+
+  /* ---------- Git gutter ---------- */
+
+  let gitMod: typeof import("../lib/git/gutter") | null = null;
+  let gitExt: Extension | null = null;
+  /** The base each tab's gutter compares against, with the raw text it was built from. */
+  const gitBases = new Map<string, { raw: string; base: import("../lib/git/gutter").GitBase }>();
+
+  function gitIsOn(state: EditorState) {
+    const cur = gitC.get(state);
+    return Array.isArray(cur) ? cur.length > 0 : !!cur;
+  }
+
+  /** Compares the visible document with its staged text, when it's a tracked file in the repository. */
+  async function syncGit(tab: Tab) {
+    const id = tab.id;
+    const off = () => {
+      gitBases.delete(id);
+      if (view && currentId === id && gitIsOn(view.state)) view.dispatch({ effects: gitC.reconfigure([]) });
+    };
+    const path = tab.path;
+    const entry = path ? entryAt(path) : undefined;
+    if (!path || !git.repo || tab.large || tab.binary || !tab.loaded || !relPath(path) || entry?.kind === "untracked" || entry?.kind === "conflict") return off();
+    gitMod ??= await import("../lib/git/gutter");
+    const blob = await baseText(path, "index");
+    if (!view || currentId !== id) return;
+    if (!blob || blob.binary || blob.tooLarge) return off();
+    const mod = gitMod;
+    gitExt ??= mod.gitGutter({
+      stage: (text, bom) => {
+        const p = currentId ? getTab(currentId)?.path : null;
+        const rel = p ? relPath(p) : null;
+        if (rel) void setIndexText(rel, text, bom);
+      },
+    });
+    const effects = [];
+    if (!gitIsOn(view.state)) effects.push(gitC.reconfigure(gitExt));
+    const known = gitBases.get(id);
+    const current = view.state.field(mod.gitField, false)?.base;
+    if (!known || known.raw !== blob.text || !current || current !== known.base) {
+      const base = { ...mod.textOf(blob.text), bom: blob.bom, lossy: blob.lossy };
+      gitBases.set(id, { raw: blob.text, base });
+      effects.push(mod.setGitBase.of(base));
+    }
+    // The field must exist before its effect applies: reconfigure first, then set the base.
+    if (effects.length > 1) {
+      view.dispatch({ effects: effects[0] });
+      view.dispatch({ effects: effects[1] });
+    } else if (effects.length) view.dispatch({ effects: effects[0] });
+  }
+
+  // A status refresh (save, stage, commit, checkout) or the file loading: compare again.
+  $effect(() => {
+    void git.version;
+    void git.repo;
+    const tab = tabsState.tabs.find((t) => t.id === tabsState.activeId);
+    if (!tab) return;
+    void tab.loaded;
+    void tab.large;
+    void tab.path;
+    if (view && currentId === tab.id) syncGit(tab);
+  });
 
   function goToHeading(slugId: string) {
     const lines = view.state.doc.toJSON();

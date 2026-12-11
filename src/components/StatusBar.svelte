@@ -7,15 +7,41 @@
   import { workspace, openFolderDialog } from "../lib/workspace/workspace.svelte";
   import { inquire } from "../lib/workspace/inquire.svelte";
   import Icon from "../lib/ui/Icon.svelte";
+  import { cancelRemote, git, sync } from "../lib/git/git.svelte";
+  import { pickBranch, pushRemote } from "../lib/git/actions";
 
   const tab = $derived(activeTab());
-  const text = $derived(tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf ? tab : null);
+  const text = $derived(tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf && tab.virtual?.kind !== "diff" ? tab : null);
+  const branch = $derived(git.status?.branch ?? null);
+  const REMOTE_VERB = { fetch: "Fetching", pull: "Pulling", push: "Pushing" } as const;
 </script>
 
 <footer class="status" aria-label="Status bar">
   <div class="left">
     {#if workspace.root}
-      {#if workspace.branch}
+      {#if git.repo}
+        <button class="cell branch" onclick={pickBranch} title="Switch branch" aria-label="Branch {workspace.branch ?? ''}. Switch branch">
+          <Icon name="branch" size={14} stroke={1.8} />{workspace.branch ?? branch?.head ?? "…"}
+        </button>
+        {#if git.remote}
+          <button class="cell provisional tabular" onclick={cancelRemote} title="Click to cancel" aria-live="polite">
+            {REMOTE_VERB[git.remote.op]}{git.remote.phase ? ` · ${git.remote.phase}` : "…"}{git.remote.percent !== null ? ` ${git.remote.percent}%` : ""}
+          </button>
+        {:else if branch?.upstream}
+          <button
+            class="cell sync tabular"
+            onclick={() => sync()}
+            title={branch.ahead || branch.behind ? `Sync with ${branch.upstream}: pull ${branch.behind}, push ${branch.ahead}` : `Up to date with ${branch.upstream}. Click to pull and push`}
+            aria-label="Sync with {branch.upstream}: {branch.behind} to pull, {branch.ahead} to push"
+          >
+            <Icon name="sync" size={13} stroke={1.8} />{#if branch.behind || branch.ahead}<span>{branch.behind}↓ {branch.ahead}↑</span>{/if}
+          </button>
+        {:else if branch?.head && branch.oid}
+          <button class="cell" onclick={() => pushRemote()} title="Push {branch.head} to the remote and track it" aria-label="Publish branch {branch.head}">
+            <Icon name="publish" size={14} stroke={1.8} />Publish
+          </button>
+        {/if}
+      {:else if workspace.branch}
         <span class="cell branch" title="Current branch (read from .git/HEAD)"><Icon name="branch" size={14} stroke={1.8} />{workspace.branch}</span>
       {/if}
       {#if workspace.indexing}
@@ -94,7 +120,8 @@
   .seg {
     border-left: 1px solid var(--f-status-divider);
   }
-  .branch {
+  .branch,
+  .sync {
     gap: 5px;
   }
   button.cell:hover,

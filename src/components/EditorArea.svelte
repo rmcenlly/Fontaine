@@ -10,15 +10,20 @@
   let { onPainted }: { onPainted?: (tabId: string) => void } = $props();
 
   const tab = $derived(activeTab());
-  const showEditor = $derived(!!tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf);
+  const isDiff = $derived(tab?.virtual?.kind === "diff");
+  const showEditor = $derived(!!tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf && !isDiff);
   const view = $derived(viewOf(tab));
   const withPreview = $derived(showEditor && (view === "split" || view === "preview"));
 
   // The preview (and the code it pulls in) loads the first time a Markdown preview is shown.
   let Preview = $state<Component<{ tab: NonNullable<typeof tab>; split: boolean }> | null>(null);
   let PdfView = $state<Component<{ tab: NonNullable<typeof tab> }> | null>(null);
+  let DiffView = $state<Component<{ tab: NonNullable<typeof tab> }> | null>(null);
   $effect(() => {
     if (tab?.pdf && !PdfView) import("./PdfView.svelte").then((m) => (PdfView = m.default));
+  });
+  $effect(() => {
+    if (isDiff && !DiffView) import("./DiffView.svelte").then((m) => (DiffView = m.default));
   });
   $effect(() => {
     if (withPreview && !Preview) import("./Preview.svelte").then((m) => (Preview = m.default));
@@ -57,6 +62,10 @@
 
   {#if tab?.pdf && PdfView}
     {#key tab.id}<PdfView {tab} />{/key}
+  {/if}
+
+  {#if tab && isDiff && DiffView}
+    {#key tab.id + (tab.virtual?.kind === "diff" ? tab.virtual.mode : "")}<DiffView {tab} />{/key}
   {/if}
 
   {#if !tab}

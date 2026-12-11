@@ -151,6 +151,25 @@ export async function shot(view: string, dir: string, files: string[]) {
     await pickTheme();
   } else if (view === "language") {
     pickLanguage();
+  } else if (view === "scm" || view.startsWith("diff") || view === "gutter") {
+    // Read-only views of a real repository's changes (run on a repo with uncommitted work).
+    const g = await import("../git/git.svelte");
+    await until(() => !!g.git.status, 15000);
+    if (view === "scm") {
+      layout.view = "scm";
+    } else if (view === "gutter") {
+      await until(() => !!document.querySelector(".cm-git-gutter .cm-git-mod"), 8000);
+      const mark = document.querySelector<HTMLElement>(".cm-git-gutter .cm-git-mod")!;
+      const r = mark.getBoundingClientRect();
+      mark.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: r.left + 1, clientY: r.top + r.height / 2, button: 0 }));
+    } else {
+      const { updateSettings } = await import("../settings.svelte");
+      updateSettings({ diffInline: view === "diff-inline" });
+      const { openDiff } = await import("../git/actions");
+      const e = g.entryAt(absPath(workspace.root!, files[0]));
+      if (e) openDiff(e, "worktree");
+      layout.view = "scm";
+    }
   } else if (view.startsWith("md-")) {
     // md-live, md-split, md-preview: the active (last opened) Markdown file in that view.
     const { setView } = await import("../markdown/views.svelte");

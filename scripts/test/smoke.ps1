@@ -9,7 +9,7 @@
 #>
 param(
   [string] $Exe = "$PSScriptRoot/../../src-tauri/target/release/fontaine.exe",
-  [int] $TimeoutSeconds = 30
+  [int] $TimeoutSeconds = 120
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,6 +74,56 @@ Write-Fixture 'page.html' (Bytes ("<!doctype html>`n<html><head><title>Page</tit
 
 $untouchedMtime = (Get-Item (Join-Path $dir 'untouched.txt')).LastWriteTimeUtc
 
+# M6: a repository with a bare remote, and a branch whose remote points nowhere.
+$repo = Join-Path $dir 'repo'
+$bare = Join-Path $dir 'remote.git'
+function G([string[]] $a) { $o = & git @a 2>&1; if ($LASTEXITCODE) { throw "git $($a -join ' '): $o" } ; $o }
+G @('init', '-q', '-b', 'main', $repo) | Out-Null
+foreach ($kv in @('user.email=smoke@example.com', 'user.name=Smoke', 'core.autocrlf=false')) { $k, $v = $kv -split '=', 2; G @('-C', $repo, 'config', $k, $v) | Out-Null }
+[IO.File]::WriteAllText((Join-Path $repo 'a.txt'), ((1..14 | ForEach-Object { @('one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen')[$_ - 1] }) -join "`n") + "`n")
+[IO.File]::WriteAllText((Join-Path $repo 'b.txt'), "keep`n")
+G @('-C', $repo, 'add', '.') | Out-Null
+G @('-C', $repo, 'commit', '-q', '-m', 'init') | Out-Null
+G @('init', '-q', '--bare', $bare) | Out-Null
+G @('-C', $repo, 'remote', 'add', 'origin', $bare) | Out-Null
+G @('-C', $repo, 'push', '-q', '-u', 'origin', 'main') | Out-Null
+G @('-C', $repo, 'branch', 'broken') | Out-Null
+G @('-C', $repo, 'remote', 'add', 'nowhere', (Join-Path $dir 'missing-remote.git')) | Out-Null
+G @('-C', $repo, 'config', 'branch.broken.remote', 'nowhere') | Out-Null
+G @('-C', $repo, 'config', 'branch.broken.merge', 'refs/heads/broken') | Out-Null
+# An HTTP remote that always answers 401, with the credential helper cleared for this repository
+# (an empty value resets the list, so Credential Manager never opens): git fails as it does for a
+# missing or rejected credential, and the app must say so readably.
+$authListener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$authListener.Start()
+$authPort = $authListener.LocalEndpoint.Port
+$authListener.Stop()
+$authJob = Start-ThreadJob -ArgumentList $authPort -ScriptBlock {
+  param($port)
+  $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+  $l.Start()
+  try {
+    while ($true) {
+      # Polled, so Stop-Job (which acts between statements) can end the loop.
+      $t = $l.AcceptTcpClientAsync()
+      while (-not $t.Wait(250)) {}
+      $c = $t.Result
+      try {
+        $s = $c.GetStream()
+        $buf = [byte[]]::new(8192)
+        [void]$s.Read($buf, 0, $buf.Length)
+        $r = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 401 Unauthorized`r`nWWW-Authenticate: Basic realm=`"smoke`"`r`nContent-Length: 0`r`nConnection: close`r`n`r`n")
+        $s.Write($r, 0, $r.Length)
+      } catch {} finally { $c.Close() }
+    }
+  } finally { $l.Stop() }
+}
+G @('-C', $repo, 'config', 'credential.helper', '') | Out-Null
+G @('-C', $repo, 'branch', 'locked') | Out-Null
+G @('-C', $repo, 'remote', 'add', 'locked', "http://127.0.0.1:$authPort/repo.git") | Out-Null
+G @('-C', $repo, 'config', 'branch.locked.remote', 'locked') | Out-Null
+G @('-C', $repo, 'config', 'branch.locked.merge', 'refs/heads/locked') | Out-Null
+
 # Run --------------------------------------------------------------------------------------------
 $out = Join-Path $dir 'report.json'
 $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
@@ -83,7 +133,9 @@ $psi.Environment['FONTAINE_BENCH_OUT'] = $out
 $psi.Environment['FONTAINE_BENCH_WORKSPACE'] = $dir
 $psi.Environment['FONTAINE_DATA_DIR'] = Join-Path $dir 'profile'
 $proc = [System.Diagnostics.Process]::Start($psi)
-if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
+$finished = $proc.WaitForExit($TimeoutSeconds * 1000)
+Stop-Job $authJob; Remove-Job $authJob -Force
+if (-not $finished) {
   & taskkill /PID $proc.Id /T /F *> $null
   throw "Fontaine did not finish the smoke run within $TimeoutSeconds s"
 }
@@ -125,6 +177,17 @@ foreach ($k in $md.Keys) {
   Expect-Bytes "$k.out" $md[$k]
   Add-Result "disk: $k untouched" ((Compare-Object ([IO.File]::ReadAllBytes((Join-Path $dir $k))) $md[$k] -SyncWindow 0) -eq $null)
 }
+
+# M6: what git itself says happened.
+$subject = (& git -C $repo log -1 --format=%s main 2>&1) -join ''
+Add-Result 'git: commit on main' ($subject -eq 'smoke: staged hunk') $subject
+$committed = (& git -C $repo show main:a.txt 2>&1) -join "`n"
+Add-Result 'git: only the staged hunk committed' (($committed -cmatch 'TWO') -and ($committed -cnotmatch 'ELEVEN')) ''
+$local = (& git -C $repo rev-parse main 2>&1) -join ''
+$pushed = (& git -C $bare rev-parse main 2>&1) -join ''
+Add-Result 'git: pushed to the remote' ($local -eq $pushed) "$local vs $pushed"
+Add-Result 'git: branch created' ([bool](& git -C $repo rev-parse --verify -q smoke/feature 2>$null)) ''
+Add-Result 'git: no stash left' (-not (& git -C $repo stash list 2>$null)) ''
 
 $results | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
 $failed = @($results | Where-Object { -not $_.Pass }).Count

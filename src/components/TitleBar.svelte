@@ -15,7 +15,7 @@
     Edit: ["edit.undo", "edit.redo", "-", "edit.find", "edit.gotoLine", "-", "status.encoding", "status.eol", "status.indent"],
     View: ["view.palette", "-", "view.explorer", "view.inquire", "view.scm", "view.sessions", "view.sidebar", "-", "view.wordWrap", "markdown.cycle", "view.theme", "view.density", "-", "view.zoomIn", "view.zoomOut", "view.zoomReset"],
     Go: ["view.acquire", "edit.gotoLine", "-", "go.nextEditor", "go.prevEditor", "go.switchEditor"],
-    Git: ["git.notYet"],
+    Git: ["git.commit", "-", "git.pull", "git.push", "git.fetch", "git.sync", "-", "git.checkout", "git.branch", "-", "git.stash", "git.stashUntracked", "git.stashApply", "git.stashPop", "git.stashDrop", "git.stashView", "-", "git.openChanges", "git.stageFile", "git.unstageFile", "git.discardFile", "-", "git.refresh", "git.init"],
   };
   const KEYS: Record<string, string> = { "edit.undo": "Ctrl+Z", "edit.redo": "Ctrl+Y", "edit.find": "Ctrl+F" };
 
@@ -23,7 +23,6 @@
   let maximized = $state(false);
 
   function itemsFor(name: string): MenuItem[] {
-    if (name === "Git") return [{ label: "Git arrives in M6", disabled: true }];
     return MENUS[name].map((id) => {
       if (id === "-") return { separator: true };
       const c = getCommand(id);

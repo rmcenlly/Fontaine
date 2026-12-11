@@ -14,6 +14,11 @@ import { acquireQuery, createFile, deletePaths, inquireReplace, renamePath } fro
 import { languageC } from "../editor/setup";
 import { updateSettings } from "../settings.svelte";
 import { importedThemes, importThemeFile, removeImportedTheme, setActiveTheme, themeNames, themeState } from "../theme/runtime.svelte";
+import { baseText, discard, entryAt, git, remote, staged, stash, switchBranch } from "../git/git.svelte";
+import { commitWith, openDiff } from "../git/actions";
+import { closeTab } from "../tabs/tabs.svelte";
+import { dialog, notes } from "../ui/overlays.svelte";
+import { layout } from "../app.svelte";
 
 interface Step {
   name: string;
@@ -52,11 +57,18 @@ function check(cond: boolean, detail: string) {
 export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
   const steps: Step[] = [];
   const step = async (name: string, fn: () => Promise<void>) => {
+    // A step that waits on something that never comes (a dialog nobody answers) fails, not hangs.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("step took over 20 s")), 20000)));
     try {
-      await fn();
+      await Promise.race([fn(), limit]);
       steps.push({ name, ok: true });
     } catch (e) {
       steps.push({ name, ok: false, detail: String(e) });
+      // Close anything the failed step left open so later steps start clean.
+      dialog.current?.resolve(dialog.current.cancelValue);
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -283,6 +295,106 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
     await until(() => !!document.querySelector(".pdf .page canvas"), "a painted page");
     await until(() => (document.querySelector(".pdf .textLayer")?.textContent ?? "").includes("Section 1"), "the text layer");
     check(!!document.querySelector(".surface.hidden"), "the text editor showed for a PDF");
+  });
+
+  /* ---- M6: git (repo/ with a bare remote at remote.git, made by the runner) ---- */
+  // The folder is opened by its %TEMP% path (an 8.3 short form here); the workspace root comes
+  // back canonical (long form), and paths inside it are built from that, as the explorer does.
+  let repoDir = `${dir}\\repo`;
+  let aPath = `${repoDir}\\a.txt`;
+  await step("git-status-gutter-explorer", async () => {
+    check(await openFolder(repoDir), "openFolder failed");
+    repoDir = workspace.root!;
+    aPath = `${repoDir}\\a.txt`;
+    await until(() => !!git.repo && !!git.status, "the repository", 10000);
+    check(git.status!.branch.head === "main", `branch was ${git.status!.branch.head}`);
+    check(git.status!.branch.upstream === "origin/main", `upstream was ${git.status!.branch.upstream}`);
+    const tab = await open(repoDir, "a.txt");
+    const view = editorRef.view!;
+    const doc = view.state.doc;
+    // Two changes far enough apart to be separate hunks.
+    view.dispatch({
+      changes: [
+        { from: doc.line(2).from, to: doc.line(2).to, insert: "TWO" },
+        { from: doc.line(11).from, to: doc.line(11).to, insert: "ELEVEN" },
+      ],
+      userEvent: "input.type",
+    });
+    check(await saveTab(tab.id), "save failed");
+    await until(() => entryAt(aPath)?.worktree === "M", "a.txt modified in the status");
+    await until(() => document.querySelectorAll(".cm-git-gutter .cm-git-mod").length === 2, "two gutter markers");
+    layout.view = "explorer";
+    layout.sidebarVisible = true;
+    await until(() => [...document.querySelectorAll(".git-letter")].some((e) => e.textContent === "M"), "the explorer's M letter");
+    check(document.querySelector(".rail .badge")?.textContent === "1", `rail badge was ${document.querySelector(".rail .badge")?.textContent}`);
+  });
+
+  await step("git-stage-one-hunk", async () => {
+    const mark = document.querySelector<HTMLElement>(".cm-git-gutter .cm-git-mod")!;
+    const r = mark.getBoundingClientRect();
+    mark.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: r.left + 1, clientY: r.top + r.height / 2, button: 0 }));
+    await until(() => !!document.querySelector(".cm-git-peek"), "the peek");
+    const peek = document.querySelector(".cm-git-peek")!;
+    check(peek.querySelector(".cm-git-peek-text")?.textContent === "two", `peek showed ${peek.querySelector(".cm-git-peek-text")?.textContent}`);
+    [...peek.querySelectorAll("button")].find((b) => b.textContent === "Stage")!.click();
+    await until(() => entryAt(aPath)?.index === "M" && entryAt(aPath)?.worktree === "M", "a.txt partly staged");
+    const idx = (await baseText(aPath, "index"))!.text;
+    check(idx.includes("TWO") && !idx.includes("ELEVEN") && idx.includes("eleven"), `staged text was ${JSON.stringify(idx)}`);
+    await until(() => document.querySelectorAll(".cm-git-gutter .cm-git-mod").length === 1, "one gutter marker left");
+  });
+
+  await step("git-commit-and-push", async () => {
+    check(await commitWith("smoke: staged hunk", false), "commit failed");
+    await until(() => staged().length === 0, "nothing staged after the commit");
+    check(entryAt(aPath)?.worktree === "M", "the unstaged hunk was lost");
+    check(git.status!.branch.ahead === 1, `ahead was ${git.status!.branch.ahead}`);
+    check(await remote("push"), `push failed: ${notes.list.at(-1)?.message}`);
+    await until(() => git.status!.branch.ahead === 0, "ahead 0 after the push");
+  });
+
+  await step("git-diff-view", async () => {
+    openDiff(entryAt(aPath)!, "worktree");
+    await until(() => !!document.querySelector(".diff .cm-mergeView"), "the side-by-side diff", 8000);
+    await until(() => (document.querySelector(".diff .count")?.textContent ?? "").includes("1 of 1"), "one change in the diff");
+    check(!!document.querySelector(".diff .cm-merge-b .cm-changedText"), "no changed-text highlight");
+    await closeTab(activeTab()!.id);
+  });
+
+  await step("git-stash-and-pop", async () => {
+    check(await stash("push", { message: "smoke stash" }), "stash failed");
+    await until(() => !entryAt(aPath), "clean after stashing");
+    check(git.stashes.length === 1 && git.stashes[0].message.includes("smoke stash"), `stashes: ${JSON.stringify(git.stashes)}`);
+    check(await stash("pop", { index: 0 }), "pop failed");
+    await until(() => entryAt(aPath)?.worktree === "M", "the change back after popping");
+    check(git.stashes.length === 0, "the stash survived a pop");
+  });
+
+  await step("git-branch-and-discard", async () => {
+    await switchBranch("smoke/feature", true);
+    await until(() => workspace.branch === "smoke/feature", "the new branch in the status bar");
+    check(entryAt(aPath)?.worktree === "M", "switching lost the working-tree change");
+    await discard([entryAt(aPath)!]);
+    await until(() => !entryAt(aPath), "clean after discarding");
+    await until(() => !editorRef.view!.state.doc.toString().includes("ELEVEN"), "the editor reloading the discarded file", 8000);
+  });
+
+  await step("git-remote-error-readable", async () => {
+    await switchBranch("broken");
+    await until(() => workspace.branch === "broken", "the broken branch");
+    const before = notes.list.length;
+    check(!(await remote("fetch")), "fetching from a missing remote succeeded");
+    const msg = notes.list.slice(before).find((n) => n.kind === "error")?.message ?? "";
+    check(/does not appear to be a git repository/.test(msg) && !/^hint:/m.test(msg), `error was ${JSON.stringify(msg)}`);
+  });
+
+  // The runner serves `locked` with HTTP 401 and clears the credential helper for this repository.
+  await step("git-auth-error-readable", async () => {
+    await switchBranch("locked");
+    await until(() => workspace.branch === "locked", "the locked branch");
+    const before = notes.list.length;
+    check(!(await remote("fetch")), "fetching from a remote that refuses credentials succeeded");
+    const msg = notes.list.slice(before).find((n) => n.kind === "error")?.message ?? "";
+    check(msg === "Authentication failed for locked. Check your credential helper or SSH key, then retry.", `error was ${JSON.stringify(msg)}`);
   });
 
   return { steps };

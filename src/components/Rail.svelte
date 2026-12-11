@@ -3,13 +3,14 @@
   import type { IconName } from "../lib/ui/icons";
   import { layout, toggleSidebar, pickTheme, type SideView } from "../lib/app.svelte";
   import { run } from "../lib/commands/registry.svelte";
+  import { changeCount, git } from "../lib/git/git.svelte";
 
-  const top: { view: SideView; icon: IconName; label: string; key: string; badge?: number }[] = [
+  const top: { view: SideView; icon: IconName; label: string; key: string; badge?: number }[] = $derived([
     { view: "explorer", icon: "explorer", label: "Explorer", key: "Ctrl+Shift+E" },
     { view: "inquire", icon: "inquire", label: "Inquire", key: "Ctrl+Shift+F" },
-    { view: "scm", icon: "scm", label: "Source control", key: "Ctrl+Shift+G" },
+    { view: "scm", icon: "scm", label: "Source control", key: "Ctrl+Shift+G", badge: git.status ? changeCount() : 0 },
     { view: "sessions", icon: "sessions", label: "Sessions", key: "" },
-  ];
+  ]);
 
   const isActive = (v: SideView) => layout.sidebarVisible && layout.view === v;
 </script>
@@ -22,7 +23,7 @@
         aria-selected={isActive(item.view)}
         class:on={isActive(item.view)}
         title={item.key ? `${item.label} (${item.key})` : item.label}
-        aria-label={item.label}
+        aria-label={item.badge ? `${item.label}, ${item.badge} changes` : item.label}
         onclick={() => toggleSidebar(item.view)}
       >
         <Icon name={item.icon} size={21} />

@@ -5,6 +5,7 @@ mod bench;
 mod fs;
 mod inquire;
 mod jobs;
+mod git;
 mod html;
 mod launch;
 mod pdf;
@@ -82,6 +83,7 @@ pub fn run() {
             app.manage(state::DataDir::resolve(&handle));
             app.manage(fs::watch::FileWatcher::new(handle));
             app.manage(jobs::Jobs::default());
+            app.manage(git::GitState::default());
             app.manage(workspace::Workspace::default());
             app.manage(acquire::AcquireMatcher::default());
             create_main_window(app)?;
@@ -115,6 +117,22 @@ pub fn run() {
             workspace::workspace_status,
             workspace::list_dir,
             workspace::git_head,
+            git::git_repo,
+            git::git_status,
+            git::git_show,
+            git::git_stage,
+            git::git_unstage,
+            git::git_discard,
+            git::git_set_index,
+            git::git_commit,
+            git::git_last_message,
+            git::git_branches,
+            git::git_switch,
+            git::git_stash_list,
+            git::git_stash,
+            git::git_stash_show,
+            git::git_init,
+            git::remote::git_remote,
             workspace::ops::create_file,
             workspace::ops::create_dir,
             workspace::ops::rename_path,

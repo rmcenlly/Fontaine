@@ -16,6 +16,10 @@ export interface Settings {
   largeFileBytes: number;
   /** How a Markdown file opens the first time: "text", "live", "split" or "preview". */
   markdownDefaultView: "text" | "live" | "split" | "preview";
+  /** Git diffs: inline (one column) instead of side by side. */
+  diffInline: boolean;
+  /** Fetch from the remote every few minutes while a repository is open. */
+  gitAutoFetch: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -30,6 +34,8 @@ export const DEFAULTS: Settings = {
   sidebarWidth: 256,
   largeFileBytes: 2 * 1024 * 1024,
   markdownDefaultView: "text",
+  diffInline: false,
+  gitAutoFetch: false,
 };
 
 export const settings: Settings = $state({ ...DEFAULTS });

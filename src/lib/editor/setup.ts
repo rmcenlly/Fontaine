@@ -26,6 +26,8 @@ export const readOnlyC = new Compartment();
 export const languageC = new Compartment();
 /** Markdown live view (decorations); empty in every other view. */
 export const liveC = new Compartment();
+/** Git gutter (lib/git/gutter.ts), on for files in a repository. */
+export const gitC = new Compartment();
 
 export const EOL_STR: Record<Eol, string> = { lf: "\n", crlf: "\r\n", cr: "\r" };
 
@@ -57,7 +59,7 @@ export function highlightExt(large: boolean): Extension {
 }
 
 /** Editor chrome themed entirely from Fontaine's `--f-*` variables, so theme switches need no reconfigure. */
-const fontaineEditorTheme = EditorView.theme({
+export const fontaineEditorTheme = EditorView.theme({
   "&": { color: "var(--f-text)", backgroundColor: "var(--f-paper)", height: "100%", fontSize: "var(--f-code-size)" },
   ".cm-scroller": { fontFamily: "var(--f-code-font)", lineHeight: "var(--f-code-lh)", fontVariantLigatures: "none" },
   ".cm-content": { caretColor: "var(--f-caret)", padding: "10px 0" },
@@ -103,6 +105,7 @@ export function createDocState(text: string, opts: DocOptions, hooks: EditorHook
     extensions: [
       lineSepC.of(EditorState.lineSeparator.of(EOL_STR[opts.eol])),
       lineNumbers(),
+      gitC.of([]),
       highlightActiveLineGutter(),
       highlightSpecialChars(),
       history(),

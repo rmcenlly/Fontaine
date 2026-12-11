@@ -59,7 +59,14 @@ export interface Tab {
   mdView: MdView | null;
   /** A PDF, shown in the read-only viewer (no editor state). */
   pdf: boolean;
+  /** Not a file: a git diff, or read-only text such as a stash's patch. Never persisted. */
+  virtual: VirtualTab | null;
 }
+
+/** What a virtual tab shows. `key` identifies it, so opening the same thing again reuses the tab. */
+export type VirtualTab =
+  | { kind: "diff"; key: string; path: string; mode: "worktree" | "staged" }
+  | { kind: "text"; key: string };
 
 export type MdView = "text" | "live" | "split" | "preview";
 
@@ -156,6 +163,7 @@ function blankTab(partial: Partial<Tab>): Tab {
     noteId: null,
     mdView: null,
     pdf: false,
+    virtual: null,
     ...languageFields(partial.path ?? null),
     ...partial,
   };
@@ -372,6 +380,34 @@ function insertTab(tab: Tab) {
 
 function rememberRecent(path: string) {
   tabsState.recentFiles = [path, ...tabsState.recentFiles.filter((p) => !samePath(p, path))].slice(0, 30);
+}
+
+/**
+ * Opens (or focuses) a virtual tab. A "text" tab is a read-only document with `text`; a "diff"
+ * tab has no editor state of its own (the diff view builds its editors).
+ */
+export function openVirtual(spec: VirtualTab, title: string, opts: { text?: string; languageId?: string } = {}) {
+  const existing = tabsState.tabs.find((t) => t.virtual?.key === spec.key);
+  if (existing) {
+    Object.assign(existing, { virtual: spec, title });
+    if (spec.kind === "text" && opts.text !== undefined) {
+      const state = createDocState(opts.text, docOptions(existing), hooksFor(existing.id));
+      docStates.set(existing.id, state);
+      cleanDocs.set(existing.id, state.doc);
+    }
+    void activate(existing.id);
+    return existing;
+  }
+  const lang = opts.languageId ? { languageId: opts.languageId, language: languageLabel(opts.languageId) } : {};
+  const tab = blankTab({ title, loaded: true, readonly: true, virtual: spec, eol: "lf", ...lang });
+  if (spec.kind === "text") {
+    const state = createDocState(opts.text ?? "", docOptions(tab), hooksFor(tab.id));
+    docStates.set(tab.id, state);
+    cleanDocs.set(tab.id, state.doc);
+  }
+  insertTab(tab);
+  void activate(tab.id);
+  return getTab(tab.id)!;
 }
 
 /** Opens `path` in a tab (or focuses the existing one). */

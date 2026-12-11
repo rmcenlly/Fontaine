@@ -8,6 +8,7 @@
   import { activeTab, onActiveDocChange, openPath, retargetTabs, tabsState } from "../lib/tabs/tabs.svelte";
   import { confirmDialog, notify } from "../lib/ui/overlays.svelte";
   import { focusEditor } from "../lib/app.svelte";
+  import { dirTone, entryAt, git, letterOf, toneOf } from "../lib/git/git.svelte";
 
   const rows = $derived(treeRows());
   const index = $derived(rows.findIndex((r) => r.rel === tree.selected));
@@ -67,6 +68,13 @@
   });
 
   /* ---- Actions ---- */
+  const GIT_WORDS: Record<string, string> = { M: "modified", A: "added", D: "deleted", R: "renamed", C: "copied", U: "untracked", "!": "conflicted" };
+  function gitTitle(e: import("../lib/ipc/git").GitEntry) {
+    const word = GIT_WORDS[letterOf(e)] ?? "changed";
+    const stagedToo = e.kind !== "untracked" && e.index !== "." && e.worktree !== ".";
+    return stagedToo ? `${word}, partly staged` : e.kind !== "untracked" && e.worktree === "." ? `${word}, staged` : word;
+  }
+
   function abs(rel: string) {
     return rel ? absPath(workspace.root!, rel) : workspace.root!;
   }
@@ -354,6 +362,8 @@
   {/if}
   <div class="spacer" style:height="{(rows.length + (editRowIndex >= 0 ? 1 : 0)) * rowH}px">
     {#each rows.slice(first, last) as r, k (r.rel)}
+      {@const ge = git.version >= 0 && !r.isDir ? entryAt(abs(r.rel)) : undefined}
+      {@const tone = ge ? toneOf(ge) : r.isDir && git.version >= 0 ? dirTone(abs(r.rel)) : undefined}
       {@const i = first + k}
       {@const shift = editRowIndex >= 0 && i >= editRowIndex ? rowH : 0}
       <!-- svelte-ignore a11y_click_events_have_key_events (the tree container handles keys) -->
@@ -419,8 +429,8 @@
             onblur={() => edit && !edit.error && cancelEdit()}
           />
         {:else}
-          <span class="name">{r.name}</span>
-          {#if r.loading}<span class="data">…</span>{:else if dirtyRels.has(r.rel)}<span class="data"><span class="dirty-dot"></span><span class="sr-only">, unsaved</span></span>{/if}
+          <span class="name {tone ? `git-${tone}` : ''}">{r.name}</span>
+          {#if r.loading}<span class="data">…</span>{:else if dirtyRels.has(r.rel)}<span class="data"><span class="dirty-dot"></span><span class="sr-only">, unsaved</span></span>{:else if ge}<span class="data git-letter git-{tone}" title={gitTitle(ge)}>{letterOf(ge)}</span>{/if}
         {/if}
       </div>
     {/each}
@@ -520,6 +530,36 @@
     display: inline-flex;
     align-items: center;
     color: var(--f-chrome-dim);
+  }
+  /* Git: the name takes the state's colour; files carry the letter in the mono data column. */
+  .name.git-mod,
+  .git-letter.git-mod {
+    color: var(--f-git-mod);
+  }
+  .name.git-add,
+  .git-letter.git-add {
+    color: var(--f-git-add);
+  }
+  .name.git-del,
+  .git-letter.git-del {
+    color: var(--f-git-del);
+  }
+  .name.git-untracked,
+  .git-letter.git-untracked {
+    color: var(--f-git-untracked);
+  }
+  .name.git-conflict,
+  .git-letter.git-conflict {
+    color: var(--f-git-conflict);
+  }
+  .git-letter {
+    font-family: var(--f-mono-font);
+    font-size: 11px;
+    min-width: 1ch;
+    padding-right: 2px;
+  }
+  .row.on .git-letter {
+    color: var(--f-signal);
   }
   .dirty-dot {
     width: 7px;

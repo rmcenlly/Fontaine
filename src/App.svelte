@@ -21,6 +21,7 @@
   import { applyTheme, reloadColorOverrides } from "./lib/theme/runtime.svelte";
   import { workspace, openFolder } from "./lib/workspace/workspace.svelte";
   import { restoreExpanded, tree } from "./lib/workspace/tree.svelte";
+  import { git, initGit, scheduleRefresh as scheduleGitRefresh } from "./lib/git/git.svelte";
 
   let ready = false;
   let firstPaintWaiters: ((id: string) => void)[] = [];
@@ -117,11 +118,13 @@
 
   onMount(() => {
     const unlisteners: (() => void)[] = [];
+    initGit();
     window.addEventListener("keydown", onKeyDown, true);
     unlisteners.push(() => window.removeEventListener("keydown", onKeyDown, true));
 
     savedHooks.add((path) => {
       const name = basename(path).toLowerCase();
+      if (git.repo) scheduleGitRefresh(120);
       if (name === "settings.json" && path.toLowerCase().includes("com.fontaine.editor")) reloadSettings().then(applyTheme);
       if (name === "colors.json" && path.toLowerCase().includes("com.fontaine.editor")) reloadColorOverrides();
       // The live HTML preview window follows saves (it shows the file as saved).

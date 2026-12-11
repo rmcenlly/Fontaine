@@ -38,6 +38,7 @@ const inquireShowReplace = () => (inquireState.showReplace = true);
 import { absPath, acquireQuery } from "./ipc/workspace";
 import { MD_VIEWS, cycleView, hasViews, isHtml, onViewsChanged, rememberedViews, setView, viewOf, viewsFor } from "./markdown/views.svelte";
 import { liveHtmlPreview } from "./ipc/markdown";
+import { gitCommands } from "./git/commands";
 import {
   confirmDeleteSession,
   onSessionChanged,
@@ -528,6 +529,14 @@ function showInquire(replace = false) {
   focusInquire(sel || undefined);
 }
 
+/** Shows Source control and puts the cursor in the commit message. */
+export function showScm() {
+  layout.view = "scm";
+  layout.sidebarVisible = true;
+  schedulePersist();
+  setTimeout(() => document.querySelector<HTMLTextAreaElement>(".scm .msg")?.focus(), 60);
+}
+
 export function toggleSidebar(view?: SideView) {
   if (view && (!layout.sidebarVisible || layout.view !== view)) {
     layout.view = view;
@@ -547,7 +556,6 @@ async function openDataFile(name: string, seed: unknown) {
 /* ---------- Commands ---------- */
 
 const hasEditor = () => !!activeTab() && !!editorRef.view;
-const notYet = (what: string, milestone: string) => () => notify(`${what} arrives in ${milestone}.`);
 
 export function registerCommands() {
   register(
@@ -640,7 +648,7 @@ export function registerCommands() {
         focusEditor();
       },
     })),
-    { id: "git.notYet", title: "Git", category: "Git", hidden: true, run: notYet("Git", "M6") },
+    ...gitCommands(showScm),
   );
   for (let i = 1; i <= 9; i++) {
     register({

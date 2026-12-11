@@ -271,6 +271,41 @@ that changes:
   selectable through an invisible text layer; selection is a translucent blue so it reads on any
   page colour. The status bar shows none of its file cells for a PDF: position, encoding and
   language mean nothing there, and the page count lives in the toolbar.
+- **Source control panel** (M6). Under the `SOURCE CONTROL` label (refresh and a ⋯ menu of the
+  Git commands at the right):
+  - *Commit block:* the branch as a quiet button (branch icon, name, then ↓n ↑n in tabular
+    figures when behind or ahead) that opens the branch picker; the message in the text-input
+    style, three lines, placeholder `Message (Ctrl+Enter to commit)` (no branch name: it's right
+    above, and the longer text wrapped); then the primary brass button `✓ Commit` (`Commit 3 staged` once something is staged, `Amend last commit`
+    while amending) beside an `Amend` checkbox, which fills in the last message. Committing with
+    nothing staged asks first ("Nothing is staged. Stage all changes and commit them?").
+  - *Sections* use the label heading with a count on the right in the data column: Merge
+    conflicts, Staged changes, Changes, Stashes. Rows are tree rows: the name, then the folder in
+    `--f-secondary`, then the git letter in its colour. Hover or focus shows icon actions (open,
+    discard, stage or unstage) over the letter. Clicking a row opens its diff.
+  - Remote work (fetch, pull, push) shows as one row under the commit block, "Pushing · Writing
+    objects 42%", with a cancel × and a 2px progress line beneath (sliding when git gives no
+    percentage); the same text sits in the status bar, where clicking it cancels.
+  - *Not a repository:* "No folder open." with Open folder…, or "No repository. <folder> isn't in a
+    git repository." with Initialise repository. Never an empty panel.
+- **Gutter marks and peek** (M6). A 5px gutter right of the line numbers: a 3px bar per changed
+  line (modified `--f-git-mod`, added `--f-git-add`) or a small `--f-git-del` wedge where lines
+  went. Marks compare with the staged version, so staging a hunk clears its mark. Clicking a mark
+  opens the peek under the change: a strip tinted 7% toward `--f-git-del` on `--f-paper`,
+  hairlines above and below, a 12px UI-face bar ("Staged version", then Revert, Stage and ×
+  buttons in the secondary style, next to the label so they never scroll out of view), and the
+  old lines in mono `--f-secondary`. Escape closes it. Revert is an ordinary undoable edit.
+- **Diff view** (M6). A virtual tab titled `<file> (Working tree)` or `(Staged)`, italic like
+  other non-file tabs, never saved in the session. A 32px toolbar in `--f-chrome-2`: the sides
+  (`Staged → Working tree`), `Change 2 of 4` in tabular figures, previous and next (F5 and
+  Alt+F5 as well), `Stage this change` or `Unstage this change`, then at the right `Stage file`,
+  open the file, and the side-by-side and inline layout toggles (the current one filled with
+  `--f-tab-bg`). Both layouts are read-only, collapse unchanged runs to a `⁝ 6 unchanged lines ⁝`
+  bar, and colour from the git tokens so every theme agrees with the gutter: removed lines 10%
+  `--f-git-del` over the ground, added 10% `--f-git-add`, and the changed characters inside a
+  line 28% of the same.
+  Side by side keeps both line-number columns; inline shows removed lines without numbers above
+  their replacement.
 - **Inquire file rows** carry their match count in the same mono data column as tree rows
   (`--f-chrome-dim`, tabular), not a badge: brass pills belong to the rail.
 
@@ -282,7 +317,7 @@ that changes:
 | Keyboard focus | `--f-focus` ring, never removed |
 | Dirty | A 7px signal dot in the tab's close slot (the close × replaces it on hover) and in the Open editors row; the name doesn't change. The title bar shows a 6px CSS dot before the file name |
 | Provisional (indexing, partial results, fetching, untitled) | Italic and lower emphasis, with counts saying "so far" |
-| Git | Explorer letter plus colour. The gutter shows a 3px bar (modified brass, added green) or a deleted wedge |
+| Git | Explorer letter plus colour (folders take the colour of the strongest change inside). The gutter shows a 3px bar (modified brass, added green) or a deleted wedge. The rail badge counts changed files |
 | Error | Inline message in the view with the problem and the recovery. Toasts are only for background jobs (push failed: "Authentication failed for origin. Check your credential helper, then retry.") |
 | Empty | One line of plain direction plus the shortcut, e.g. "No folder open. Open folder (Ctrl+K Ctrl+O) or Acquire a recent one (Ctrl+R)." |
 | Large file mode | Status cell `Large file: highlighting off` |

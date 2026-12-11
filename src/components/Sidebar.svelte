@@ -9,6 +9,18 @@
   import Sessions from "./Sessions.svelte";
   import { activeSessionName, promptNewSession, promptSaveSessionAs } from "../lib/sessions/sessions.svelte";
   import { workspace, openFolder, openFolderDialog } from "../lib/workspace/workspace.svelte";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import { getCommand, run } from "../lib/commands/registry.svelte";
+  import { git, refresh as refreshGit } from "../lib/git/git.svelte";
+
+  const SCM_MORE = ["git.pull", "git.push", "git.fetch", "git.sync", "-", "git.checkout", "git.branch", "-", "git.stash", "git.stashUntracked", "git.stashApply", "git.stashPop", "git.stashDrop", "git.stashView"];
+  let more = $state<{ x: number; y: number } | null>(null);
+  const moreItems = (): MenuItem[] =>
+    SCM_MORE.map((id) => {
+      if (id === "-") return { separator: true };
+      const c = getCommand(id);
+      return { label: c?.title ?? id, disabled: !c || (c.when ? !c.when() : false), run: () => run(id) };
+    });
 
   const heading = $derived(
     {
@@ -48,6 +60,19 @@
         <button class="act" title="New file" aria-label="New file" onclick={() => explorer?.newFile()}><Icon name="newFile" size={15} /></button>
         <button class="act" title="New folder" aria-label="New folder" onclick={() => explorer?.newFolder()}><Icon name="newFolder" size={15} /></button>
         <button class="act" title="Collapse folders" aria-label="Collapse folders" onclick={() => explorer?.collapseTree()}><Icon name="collapseAll" size={15} /></button>
+      </div>
+    {:else if layout.view === "scm" && git.repo}
+      <div class="head-acts" class:held={!!more}>
+        <button class="act" title="Refresh" aria-label="Refresh" onclick={() => refreshGit()}><Icon name="refresh" size={15} /></button>
+        <button
+          class="act"
+          title="More actions"
+          aria-label="More source control actions"
+          aria-haspopup="menu"
+          onclick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            more = more ? null : { x: r.left, y: r.bottom + 2 };
+          }}><Icon name="more" size={15} /></button>
       </div>
     {:else if layout.view === "sessions"}
       <div class="head-acts">
@@ -97,9 +122,13 @@
   {:else if layout.view === "inquire"}
     <Inquire />
   {:else if layout.view === "scm"}
-    <div class="hint"><p>No repository.</p><p>Source control (status, staging, commit, push, stash, branches) arrives in M6.</p></div>
+    {#await import("./ScmPanel.svelte") then m}<m.default />{/await}
   {:else}
     <Sessions />
+  {/if}
+
+  {#if more}
+    <ContextMenu items={moreItems()} x={more.x} y={more.y} label="Source control" onClose={() => (more = null)} />
   {/if}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -142,7 +171,8 @@
     opacity: 0;
   }
   .side:hover .head-acts,
-  .head-acts:focus-within {
+  .head-acts:focus-within,
+  .head-acts.held {
     opacity: 1;
   }
   .act {

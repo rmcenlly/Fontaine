@@ -3,8 +3,17 @@
  * plus two Fontaine originals drawn on the same 24px grid and stroke (DESIGN.md section 8).
  */
 import {
+  Archive,
   ArrowDown,
+  ArrowDownUp,
   ArrowUp,
+  Check,
+  ChevronUp,
+  CloudUpload,
+  Columns2,
+  FileText,
+  Rows2,
+  Undo2,
   CaseSensitive,
   ChevronDown,
   ChevronRight,
@@ -94,6 +103,17 @@ export const icons = {
   plus: Plus,
   rename: Pencil,
   trash: Trash2,
+  minus: Minus,
+  discard: Undo2,
+  check: Check,
+  stash: Archive,
+  openFile: FileText,
+  prev: ChevronUp,
+  next: ChevronDown,
+  sideBySide: Columns2,
+  inline: Rows2,
+  sync: ArrowDownUp,
+  publish: CloudUpload,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof icons;

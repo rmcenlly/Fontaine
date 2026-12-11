@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.fontaine.editor",
   "build": {
-    "beforeDevCommand": "npm run shell:package && npm run dev",
+    "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run shell:package && npm run build",
+    "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -35,28 +35,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
-    "resources": {
-      "target/shell-package/out/fontaine_shell.dll": "fontaine_shell.dll",
-      "target/shell-package/out/fontaine-explorer.msix": "fontaine-explorer.msix"
-    },
+    "targets": "all",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "windows": {
-      "webviewInstallMode": {
-        "type": "downloadBootstrapper"
-      },
-      "nsis": {
-        "installMode": "currentUser",
-        "installerHooks": "./windows/hooks.nsh"
-      }
-    }
+    ]
   }
 }

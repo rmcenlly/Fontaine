@@ -1,0 +1,118 @@
+# Builds Fontaine for Windows (NSIS installer) and macOS (universal .dmg) on every push to main,
+# every pull request, and on demand. A v* tag also publishes both as a GitHub release.
+#
+# Windows signing: the Explorer menu's package is signed with the CN=Fontaine certificate from the
+# FONTAINE_SIGNING_PFX / FONTAINE_SIGNING_PFX_PASSWORD secrets, so every build is signed by the same
+# certificate. Without them each run makes its own self-signed one (see README.md).
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            src-tauri/shell-ext -> target
+
+      - run: npm ci
+
+      - name: Check and test
+        shell: pwsh
+        run: |
+          npm run check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build installer
+        env:
+          FONTAINE_SIGNING_PFX: ${{ secrets.FONTAINE_SIGNING_PFX }}
+          FONTAINE_SIGNING_PFX_PASSWORD: ${{ secrets.FONTAINE_SIGNING_PFX_PASSWORD }}
+        run: npx tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fontaine-windows
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/shell-package/out/fontaine-explorer.cer
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Build app and disk image (Apple silicon and Intel)
+        run: npx tauri build --target universal-apple-darwin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fontaine-macos
+          if-no-files-found: error
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            dist/**/*-setup.exe
+            dist/**/fontaine-explorer.cer
+            dist/**/*.dmg

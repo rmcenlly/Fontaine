@@ -78,6 +78,7 @@ fn shell(id: &str, name: &str, path: PathBuf, args: &[&str]) -> Shell {
 
 /// Shells found on this machine, in default order: PowerShell 7, Windows PowerShell, Command
 /// Prompt, Git Bash, WSL.
+#[cfg(windows)]
 pub fn detect_shells() -> Vec<Shell> {
     let mut out = Vec::new();
     let pf = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
@@ -102,6 +103,31 @@ pub fn detect_shells() -> Vec<Shell> {
         out.push(shell("wsl", "WSL", wsl, &[]));
     }
     out
+}
+
+/// Shells found on this machine: the login shell (`$SHELL`) first, then zsh, bash, fish and sh,
+/// each started as a login shell so it reads the user's profile, as Terminal.app does.
+#[cfg(not(windows))]
+pub fn detect_shells() -> Vec<Shell> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    if let Some(sh) = std::env::var_os("SHELL").map(PathBuf::from).filter(|p| p.is_file()) {
+        paths.push(sh);
+    }
+    for name in ["zsh", "bash", "fish", "sh"] {
+        let found = on_path(name).or_else(|| Some(PathBuf::from("/bin").join(name)).filter(|p| p.is_file()));
+        if let Some(p) = found {
+            if !paths.iter().any(|q| q.file_name() == p.file_name()) {
+                paths.push(p);
+            }
+        }
+    }
+    paths
+        .into_iter()
+        .map(|p| {
+            let id = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            shell(&id, &id, p, &["-l"])
+        })
+        .collect()
 }
 
 /// The shell for `preferred` (an id from `detect_shells`, or a path to an executable), falling
@@ -318,7 +344,8 @@ mod job {
     }
 }
 
-#[cfg(test)]
+// The tests drive cmd.exe and the job object, so they're Windows-only.
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use std::sync::mpsc;

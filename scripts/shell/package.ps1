@@ -7,12 +7,16 @@
     fontaine_shell.dll        the IExplorerCommand handler (src-tauri/shell-ext)
     fontaine-explorer.msix    the sparse package (src-tauri/windows/package), signed
     fontaine-explorer.cer     the signing certificate's public half, for trusting it
-  The installer ships the first two (bundle.resources) and registers the package.
+  The installer ships all three (bundle.resources in tauri.windows.conf.json) and registers the
+  package.
 
   Signing uses the code-signing certificate with subject "CN=Fontaine" in CurrentUser\My. If there
   isn't one, a self-signed one is created there. Creating it changes no trust: until the .cer is in
   LocalMachine\TrustedPeople (scripts/shell/trust.ps1, as admin), Windows refuses the package and
   the installer falls back to the classic "Show more options" entries.
+
+  If FONTAINE_SIGNING_PFX is set (a base64 PFX for CN=Fontaine, with FONTAINE_SIGNING_PFX_PASSWORD),
+  that certificate is imported into CurrentUser\My first and used; CI builds set it.
 
   Runs from the Tauri build (beforeBuildCommand / beforeDevCommand).
 #>
@@ -63,6 +67,17 @@ if ($LASTEXITCODE) { throw 'makeappx pack failed' }
 if ($NoSign) { Write-Host "Packed (unsigned): $msix"; return }
 
 # 4. Sign.
+# CI passes a fixed certificate (a PFX, base64) so every build is signed by the same one and a
+# machine that trusted it once keeps trusting new builds. See README.md, "Signing builds in CI".
+if ($env:FONTAINE_SIGNING_PFX) {
+  $pfx = Join-Path ([IO.Path]::GetTempPath()) "fontaine-signing-$PID.pfx"
+  try {
+    [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:FONTAINE_SIGNING_PFX))
+    $password = ConvertTo-SecureString ($env:FONTAINE_SIGNING_PFX_PASSWORD ?? '') -AsPlainText -Force
+    $imported = Import-PfxCertificate -FilePath $pfx -Password $password -CertStoreLocation Cert:\CurrentUser\My
+    if ($imported.Subject -ne $subject) { throw "FONTAINE_SIGNING_PFX is for '$($imported.Subject)', not '$subject' (the package manifest's Publisher)." }
+  } finally { Remove-Item $pfx -ErrorAction SilentlyContinue }
+}
 $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
   Where-Object { $_.Subject -eq $subject -and $_.NotAfter -gt (Get-Date).AddDays(1) } |
   Sort-Object NotAfter -Descending | Select-Object -First 1

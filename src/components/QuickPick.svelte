@@ -143,6 +143,8 @@
         bind:this={input}
         bind:value={query}
         placeholder={opts.placeholder}
+        aria-label={opts.title}
+        aria-autocomplete="list"
         spellcheck="false"
         autocomplete="off"
         role="combobox"
@@ -286,7 +288,7 @@
   }
   .name em {
     font-style: normal;
-    color: var(--f-signal);
+    color: var(--f-signal-text);
   }
   .detail {
     color: var(--f-secondary);

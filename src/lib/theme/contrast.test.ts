@@ -1,0 +1,122 @@
+/**
+ * M7 accessibility: contrast of every foreground/background pair the UI actually draws, in each
+ * shipped theme (Fontaine Light and Dark, and VS Code's Dark and Light Modern, which most imported
+ * setups resemble). Text pairs need WCAG AA (4.5:1); non-text marks (focus ring, inactive icons,
+ * gutter bars) need 3:1. Set FONTAINE_CONTRAST_REPORT=1 to print the full table.
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { contrast, flatten } from "./color";
+import { resolveTheme } from "./resolve";
+import light from "./themes/fontaine-light.json";
+import dark from "./themes/fontaine-dark.json";
+import type { VsTheme } from "./types";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const vscodeDir = join(here, "../../../src-tauri/themes/vscode");
+
+/** JSONC with `include` chains, as Rust loads them (comments, trailing commas). */
+function loadVscode(file: string): VsTheme {
+  const src = readFileSync(join(vscodeDir, file), "utf8");
+  let raw = "";
+  for (let i = 0, inStr = false; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) {
+      raw += c;
+      if (c === "\\") raw += src[++i];
+      else if (c === '"') inStr = false;
+    } else if (c === '"') {
+      inStr = true;
+      raw += c;
+    } else if (c === "/" && src[i + 1] === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+      raw += "\n";
+    } else if (c === "/" && src[i + 1] === "*") {
+      i = src.indexOf("*/", i + 2) + 1;
+    } else raw += c;
+  }
+  raw = raw.replace(/,(\s*[}\]])/g, "$1");
+  const json = JSON.parse(raw) as VsTheme & { include?: string };
+  if (!json.include) return json;
+  const base = loadVscode(json.include.replace(/^\.\//, ""));
+  return { ...base, ...json, colors: { ...base.colors, ...json.colors }, tokenColors: [...(base.tokenColors ?? []), ...(json.tokenColors ?? [])] };
+}
+
+const themes: [string, VsTheme][] = [
+  ["Fontaine Light", light as VsTheme],
+  ["Fontaine Dark", dark as VsTheme],
+  ["Dark Modern", { ...loadVscode("dark_modern.json"), type: "dark" } as VsTheme],
+  ["Light Modern", { ...loadVscode("light_modern.json"), type: "light" } as VsTheme],
+];
+
+type Pair = [fg: string, bg: string, min: number, role: string];
+const PAIRS: Pair[] = [
+  ["text", "paper", 4.5, "editor text"],
+  ["secondary", "paper", 4.5, "paths and hints on cards"],
+  ["placeholder", "paper", 4.5, "input placeholder"],
+  ["secondary", "md-code-bg", 4.5, "collapsed-lines band, code blocks"],
+  ["side-fg", "chrome-2", 4.5, "sidebar rows"],
+  ["chrome-dim", "chrome-2", 4.5, "sidebar paths, counts and hints"],
+  ["label", "chrome-2", 4.5, "section labels"],
+  ["chrome-fg", "chrome", 4.5, "title bar, menus"],
+  ["chrome-dim", "chrome", 3, "inactive rail icons"],
+  ["tab-fg", "tab-bg", 4.5, "inactive tab"],
+  ["tab-active-fg", "tab-active-bg", 4.5, "active tab"],
+  ["status-fg", "status-bg", 4.5, "status bar"],
+  ["select-fg", "select-bg", 4.5, "selected row"],
+  ["select-signal", "select-bg", 4.5, "git letter on a selected row"],
+  ["signal-text", "paper", 4.5, "matched letters, list numbers, invalid input"],
+  ["badge-fg", "badge-bg", 4.5, "rail badge"],
+  ["overlay-fg", "overlay-bg", 4.5, "overlay shell"],
+  ["menu-fg", "menu-bg", 4.5, "context menu"],
+  ["focus-chrome", "chrome-2", 3, "focus ring on the drawer"],
+  ["focus", "paper", 3, "focus ring on paper"],
+  ["focus-select", "select-bg", 3, "focus ring on a selected row"],
+  ["focus-status", "status-bg", 3, "focus ring in the status bar"],
+  ["git-mod", "chrome-2", 4.5, "modified name and letter"],
+  ["git-add", "chrome-2", 4.5, "added name and letter"],
+  ["git-del", "chrome-2", 4.5, "deleted name and letter"],
+  ["git-untracked", "chrome-2", 4.5, "untracked letter"],
+  ["git-conflict", "chrome-2", 4.5, "conflict name and letter"],
+  ["gutter-mod", "paper", 3, "gutter bar (modified)"],
+  ["gutter-add", "paper", 3, "gutter bar (added)"],
+  ["gutter-del", "paper", 3, "gutter wedge (deleted)"],
+  ["link", "paper", 4.5, "links in previews"],
+  ["error", "paper", 4.5, "inline errors"],
+  ["line-active", "paper", 4.5, "current line number"],
+];
+
+/**
+ * Colours a VS Code theme sets itself and Fontaine shows as given (imported themes keep their
+ * look). Fontaine's own themes have no exceptions.
+ */
+const THEIRS = new Set([
+  "Dark Modern: git-del on chrome-2", // #C74E39 on #181818: 3.9
+  "Light Modern: error on paper", // #F85149 on #FFFFFF: 3.4
+]);
+
+function ratio(tokens: Record<string, string>, fg: string, bg: string): number {
+  const ground = tokens[bg];
+  return contrast(flatten(tokens[fg], ground), ground);
+}
+
+describe("contrast in every shipped theme", () => {
+  const rows: { theme: string; pair: string; role: string; ratio: string; min: number; ok: string }[] = [];
+  for (const [name, theme] of themes) {
+    const tokens = resolveTheme(theme).tokens;
+    for (const [fg, bg, min, role] of PAIRS) {
+      const r = ratio(tokens, fg, bg);
+      rows.push({ theme: name, pair: `${fg} on ${bg}`, role, ratio: r.toFixed(2), min, ok: r >= min ? "" : "FAIL" });
+    }
+  }
+  if (process.env.FONTAINE_CONTRAST_REPORT) console.table(rows);
+
+  it.each(themes.map(([n]) => n))("%s meets AA for text and 3:1 for marks", (name) => {
+    const failing = rows
+      .filter((r) => r.theme === name && r.ok && !THEIRS.has(`${name}: ${r.pair}`))
+      .map((r) => `${r.pair} ${r.ratio} < ${r.min} (${r.role})`);
+    expect(failing).toEqual([]);
+  });
+});

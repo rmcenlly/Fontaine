@@ -377,7 +377,7 @@
     outline: none;
   }
   .field input[aria-invalid="true"] {
-    color: var(--f-signal);
+    color: var(--f-signal-text);
   }
   input::placeholder {
     color: var(--f-placeholder, var(--f-secondary));
@@ -515,7 +515,7 @@
     color: color-mix(in srgb, var(--f-select-fg) 70%, var(--f-select-bg));
   }
   .results:focus-within .row.on {
-    box-shadow: inset 0 0 0 1px var(--f-focus);
+    box-shadow: inset 0 0 0 1px var(--f-focus-select);
   }
   .chev {
     display: grid;

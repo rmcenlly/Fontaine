@@ -6,6 +6,7 @@
  *
  * Chunks come from @codemirror/merge's line diff and are updated incrementally as you type.
  */
+import { iconElement } from "../ui/icons";
 import { Chunk } from "@codemirror/merge";
 import { RangeSet, RangeSetBuilder, StateEffect, StateField, Text, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, type DecorationSet } from "@codemirror/view";
@@ -221,6 +222,7 @@ class PeekWidget extends WidgetType {
       el.onmousedown = (e) => e.preventDefault();
       el.onclick = run;
       bar.append(el);
+      return el;
     };
     const find = () => gitChunks(view.state).find((c) => c.fromB === this.fromB);
     button("Revert", "Put the staged lines back (undoable)", () => {
@@ -238,7 +240,10 @@ class PeekWidget extends WidgetType {
         view.dispatch({ effects: togglePeek.of(null) });
       });
     }
-    button("×", "Close (Escape)", () => view.dispatch({ effects: togglePeek.of(null) }));
+    const close = button("", "Close (Escape)", () => view.dispatch({ effects: togglePeek.of(null) }));
+    close.className = "cm-git-peek-close";
+    close.setAttribute("aria-label", "Close");
+    close.append(iconElement("close", 13, 1.8));
     box.append(bar);
     if (this.original) {
       const pre = document.createElement("pre");
@@ -303,6 +308,7 @@ const theme = EditorView.baseTheme({
     cursor: "pointer",
   },
   ".cm-git-peek-bar button:hover": { background: "var(--f-hover-bg)" },
+  ".cm-git-peek-bar .cm-git-peek-close": { display: "inline-grid", placeItems: "center", width: "20px", padding: "0", border: "none" },
   ".cm-git-peek-text": {
     margin: "0",
     padding: "2px 8px 4px 12px",

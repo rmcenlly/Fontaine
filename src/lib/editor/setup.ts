@@ -76,7 +76,7 @@ export const fontaineEditorTheme = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "var(--f-find-match-other)" },
   ".cm-searchMatch": { backgroundColor: "var(--f-find-match-other)" },
   ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--f-find-match)" },
-  ".cm-specialChar": { color: "var(--f-signal)" },
+  ".cm-specialChar": { color: "var(--f-signal-text)" },
   ".cm-panels": { backgroundColor: "var(--f-chrome-2)", color: "var(--f-chrome-fg)" },
   ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--f-chrome-edge)" },
 });

@@ -35,13 +35,26 @@
   const shortPath = (p: string) => p.replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+/i, "~");
 
   let dragging = false;
+  const MIN_W = 180;
+  const MAX_W = 480;
+  const clampW = (w: number) => Math.max(MIN_W, Math.min(MAX_W, Math.round(w)));
+
+  function resizeKey(e: KeyboardEvent) {
+    const step = e.shiftKey ? 48 : 16;
+    const w = settings.sidebarWidth;
+    const next = { ArrowLeft: w - step, ArrowRight: w + step, Home: MIN_W, End: MAX_W }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    updateSettings({ sidebarWidth: clampW(next) });
+  }
+
   function startResize(e: PointerEvent) {
     dragging = true;
     const startX = e.clientX;
     const startW = settings.sidebarWidth;
     const target = e.currentTarget as HTMLElement;
     target.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => dragging && updateSettings({ sidebarWidth: Math.max(180, Math.min(480, startW + ev.clientX - startX)) });
+    const move = (ev: PointerEvent) => dragging && updateSettings({ sidebarWidth: clampW(startW + ev.clientX - startX) });
     const up = () => {
       dragging = false;
       target.removeEventListener("pointermove", move);
@@ -131,8 +144,22 @@
     <ContextMenu items={moreItems()} x={more.x} y={more.y} label="Source control" onClose={() => (more = null)} />
   {/if}
 
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="resize" onpointerdown={startResize} title="Drag to resize"></div>
+  <!-- A window splitter: drag it, or focus it and use the arrow keys (Shift for bigger steps).
+       A focusable separator is interactive in ARIA; the lint treats every separator as static. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="resize"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label="Resize sidebar"
+    aria-valuemin={MIN_W}
+    aria-valuemax={MAX_W}
+    aria-valuenow={settings.sidebarWidth}
+    tabindex="0"
+    title="Drag to resize"
+    onpointerdown={startResize}
+    onkeydown={resizeKey}
+  ></div>
 </aside>
 
 <style>
@@ -245,7 +272,7 @@
     color: inherit;
   }
   .row.on .data {
-    color: var(--f-signal);
+    color: var(--f-select-signal);
   }
   .x {
     position: absolute;
@@ -298,5 +325,10 @@
     height: 100%;
     cursor: col-resize;
     z-index: 2;
+  }
+  /* Keyboard focus shows as a line along the edge rather than a box around the 6px strip. */
+  .resize:focus-visible {
+    outline: none;
+    background: linear-gradient(to right, transparent 2px, var(--f-focus) 2px 4px, transparent 4px);
   }
 </style>

@@ -8,6 +8,7 @@
 
 use crate::fs::encoding;
 use crate::jobs::{CancelToken, Jobs};
+use crate::workspace::cache::{Cached, ContentCache};
 use crate::workspace::{Index, Workspace, rel_path, walker};
 use grep_matcher::Matcher as _;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
@@ -258,6 +259,8 @@ pub enum Files {
     Index {
         index: Arc<RwLock<Index>>,
         first: Vec<String>,
+        /// Small files already in memory are searched there (see workspace/cache.rs).
+        cache: Option<Arc<ContentCache>>,
     },
 }
 
@@ -310,8 +313,8 @@ pub fn search_in(
             .build()
     };
     let stop = || cancel.is_cancelled() || budget.load(Ordering::Relaxed) == 0;
-    // Searches one file; queues its hits when it has any.
-    let search_one = |searcher: &mut Searcher, abs: &Path, rel: Option<&str>| {
+    // Searches one file (from `bytes` when given); queues its hits when it has any.
+    let search_one = |searcher: &mut Searcher, abs: &Path, rel: Option<&str>, bytes: Option<&[u8]>| {
         let mut sink = FileSink {
             matcher: &matcher,
             hits: Vec::new(),
@@ -319,7 +322,11 @@ pub fn search_in(
             budget: &budget,
             cancel,
         };
-        if searcher.search_path(&matcher, abs, &mut sink).is_ok() && !sink.hits.is_empty() {
+        let ok = match bytes {
+            Some(b) => searcher.search_slice(&matcher, b, &mut sink).is_ok(),
+            None => searcher.search_path(&matcher, abs, &mut sink).is_ok(),
+        };
+        if ok && !sink.hits.is_empty() {
             let rel = match rel {
                 Some(r) => Some(r.to_string()),
                 None => rel_path(root, abs),
@@ -375,13 +382,13 @@ pub fn search_in(
                                 return WalkState::Continue;
                             };
                             if entry.file_type().is_some_and(|t| t.is_file()) {
-                                search_one(&mut searcher, entry.path(), None);
+                                search_one(&mut searcher, entry.path(), None, None);
                             }
                             WalkState::Continue
                         })
                     });
             }
-            Files::Index { index, first } => {
+            Files::Index { index, first, cache } => {
                 let next = AtomicUsize::new(0);
                 let skip: std::collections::HashSet<&str> =
                     first.iter().map(|s| s.as_str()).collect();
@@ -411,7 +418,12 @@ pub fn search_in(
                                 if overrides.matched(&abs, false).is_ignore() {
                                     continue;
                                 }
-                                search_one(&mut searcher, &abs, Some(&rel));
+                                // In memory, or read now and kept (not loaded yet, or changed since).
+                                match cache.as_ref().and_then(|c| c.get(&rel).or_else(|| c.load(root, &rel))) {
+                                    Some(Cached::Text(bytes)) => search_one(&mut searcher, &abs, Some(&rel), Some(&bytes)),
+                                    Some(Cached::Binary) => {}
+                                    None => search_one(&mut searcher, &abs, Some(&rel), None),
+                                }
                             }
                         });
                     }
@@ -434,7 +446,7 @@ pub fn search_in(
                                 if overrides.matched(&abs, false).is_ignore() {
                                     continue;
                                 }
-                                search_one(&mut searcher, &abs, Some(rel));
+                                search_one(&mut searcher, &abs, Some(rel), None);
                             }
                         });
                     }
@@ -465,6 +477,7 @@ pub fn inquire_search(
 ) -> Result<(), String> {
     let arrived = Instant::now();
     let (root, index) = ws.snapshot().ok_or("Open a folder to search it")?;
+    let cache = ws.cache();
     // Validate up front so a bad regex is a direct error, not a stream event.
     build_matcher(&query)?;
     globs(&root, &query.include, &query.exclude)?;
@@ -483,7 +496,7 @@ pub fn inquire_search(
                     .cloned()
                     .collect()
             };
-            Files::Index { index, first }
+            Files::Index { index, first, cache: cache.clone() }
         } else {
             Files::Walk
         };
@@ -724,6 +737,39 @@ mod tests {
         u16.extend("say foo\n".encode_utf16().flat_map(|c| c.to_le_bytes()));
         std::fs::write(r.join("wide.txt"), u16).unwrap();
         t
+    }
+
+    /// Results through the index with a filled content cache must equal a plain walk from disk,
+    /// including the binary file (skipped), UTF-16 (left on disk and transcoded) and CRLF lines.
+    #[test]
+    fn cached_search_matches_disk_search() {
+        let t = fixture();
+        let r = t.path();
+        std::fs::write(r.join("bom.ts"), b"\xEF\xBB\xBFfoo first\n").unwrap();
+        let mut index = Index::default();
+        let list: Vec<String> = walker(r)
+            .build()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+            .filter_map(|e| rel_path(r, e.path()))
+            .collect();
+        for p in &list {
+            index.add_for_test(p);
+        }
+        let cache = Arc::new(ContentCache::default());
+        cache.fill(r, &list, &CancelToken::default());
+        let index = Arc::new(RwLock::new(index));
+        for query in [q("foo"), Query { pattern: "^foo".into(), regex: true, ..Default::default() }] {
+            let (disk, d) = run(r, &query);
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let sink = got.clone();
+            let files = Files::Index { index: index.clone(), first: vec![], cache: Some(cache.clone()) };
+            let o = search_in(r, &query, files, &CancelToken::default(), move |f| sink.lock().extend(f)).unwrap();
+            let mut got = std::mem::take(&mut *got.lock());
+            got.sort_by(|a, b| a.path.cmp(&b.path));
+            assert_eq!(format!("{got:?}"), format!("{disk:?}"), "query {:?}", query.pattern);
+            assert_eq!((o.files, o.matches), (d.files, d.matches));
+        }
     }
 
     #[test]

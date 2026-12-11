@@ -1,5 +1,5 @@
 import { defaultColor } from "./defaults";
-import { flatten, mix, withAlpha } from "./color";
+import { ensureContrast, flatten, mix, withAlpha } from "./color";
 import { themeType, type ColorOverrides, type ThemeType, type TokenColorRule, type VsTheme } from "./types";
 
 /**
@@ -87,6 +87,18 @@ export const TOKENS: Record<string, TokenSpec> = {
   "md-code-bg": { keys: ["textCodeBlock.background"], derive: (_, t) => mix(t.paper, t.text, 0.06) },
   "md-rule": { keys: ["textSeparator.foreground", "textBlockQuote.border"], derive: (_, t) => mix(t.paper, t.text, 0.2) },
   "md-quote": { keys: ["textBlockQuote.border"], derive: (_, t) => mix(t.paper, t.signal, 0.6) },
+  /**
+   * The focus colour where it lands on the drawer (title bar, rail, sidebar), on a selected row
+   * and on the status bar. A light theme's focus blue suits the paper but can vanish on a dark drawer, and a dark
+   * theme's light blue vanishes on light card stock; these are nudged to 3:1 only when needed.
+   */
+  "focus-chrome": { keys: [], derive: (_, t) => ensureContrast(t.focus, t["chrome-2"], 3) },
+  "focus-select": { keys: [], derive: (_, t) => ensureContrast(t.focus, t["select-bg"], 3) },
+  "focus-status": { keys: [], derive: (_, t) => ensureContrast(t.focus, t["status-bg"], 3) },
+  /** The signal colour as text on paper (matched letters, list numbers): AA on paper. */
+  "signal-text": { keys: [], derive: (_, t) => ensureContrast(t.signal, t.paper, 4.5) },
+  /** The signal colour as text on a selected row (the git letter): AA on the selection. */
+  "select-signal": { keys: [], derive: (_, t) => ensureContrast(t.signal, t["select-bg"], 4.5) },
 };
 
 /** Keys whose values may be translucent but must render as solid fills on chrome. */
@@ -151,6 +163,9 @@ export function resolveTheme(theme: VsTheme, overrides?: ColorOverrides | null):
     tokens[name] = value ?? "#FF00FF";
   }
   for (const [name, over] of Object.entries(FLATTEN_OVER)) tokens[name] = flatten(tokens[name], tokens[over]);
+  // Against the solid selection, now that it's flattened (themes often make it translucent).
+  tokens["focus-select"] = ensureContrast(tokens.focus, tokens["select-bg"], 3);
+  tokens["select-signal"] = ensureContrast(tokens.signal, tokens["select-bg"], 4.5);
   return { name: theme.name, type, colors, tokens, tokenColors, semanticTokenColors: theme.semanticTokenColors };
 }
 

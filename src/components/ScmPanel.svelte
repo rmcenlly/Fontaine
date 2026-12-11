@@ -132,7 +132,7 @@
 
     <div class="lists">
       {#if conflictList.length}
-        {@render section("conflicts", "Merge conflicts", conflictList.length)}
+        <div class="sec-wrap">{@render section("conflicts", "Merge conflicts", conflictList.length)}</div>
         {#if open.conflicts}
           <ul class="list" aria-label="Merge conflicts">
             {#each conflictList as e (e.path)}{@render fileRow(e, "conflict")}{/each}
@@ -347,6 +347,16 @@
   }
   .sec-wrap {
     position: relative;
+  }
+  /* Each section after the first starts on a hairline, so Staged, Changes and Stashes read as
+     separate drawers rather than one list. */
+  .sec-wrap:not(:first-child) {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--f-chrome-edge);
+  }
+  .sec-wrap:not(:first-child) .sec-acts {
+    top: calc(50% + 2.5px); /* centred on the heading, below the added rule and padding */
   }
   .sec {
     display: flex;

@@ -117,3 +117,28 @@ export const icons = {
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof icons;
+
+/** The same icon as `Icon.svelte`, built as a DOM node for CodeMirror widgets and other plain DOM. */
+export function iconElement(name: IconName, size = 14, stroke = 1.8): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const attrs: Record<string, string> = {
+    width: String(size),
+    height: String(size),
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": String(stroke),
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+    focusable: "false",
+  };
+  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
+  for (const [tag, a] of icons[name]) {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(a)) if (k !== "key") el.setAttribute(k, String(v));
+    svg.append(el);
+  }
+  return svg;
+}

@@ -505,7 +505,7 @@
     color: var(--f-select-fg);
   }
   .tree:focus-within .row.on {
-    box-shadow: inset 0 0 0 1px var(--f-focus);
+    box-shadow: inset 0 0 0 1px var(--f-focus-select);
   }
   .row.ignored .name {
     opacity: 0.6;
@@ -559,7 +559,7 @@
     padding-right: 2px;
   }
   .row.on .git-letter {
-    color: var(--f-signal);
+    color: var(--f-select-signal);
   }
   .dirty-dot {
     width: 7px;

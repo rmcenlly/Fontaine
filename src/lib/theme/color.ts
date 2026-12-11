@@ -65,3 +65,19 @@ export function contrast(a: string, b: string): number {
   const [l1, l2] = [luminance(a), luminance(b)].sort((p, q) => q - p);
   return (l1 + 0.05) / (l2 + 0.05);
 }
+
+/**
+ * `c`, moved toward white or black (whichever contrasts more with `bg`) just far enough to reach
+ * `min` against `bg`. Colours that already pass come back unchanged, so a theme that gets it
+ * right is never altered.
+ */
+export function ensureContrast(c: string, bg: string, min: number): string {
+  const solid = flatten(c, bg);
+  if (contrast(solid, bg) >= min) return c;
+  const toward = contrast("#FFFFFF", bg) >= contrast("#000000", bg) ? "#FFFFFF" : "#000000";
+  for (let t = 0.04; t < 1; t += 0.04) {
+    const m = mix(solid, toward, t);
+    if (contrast(m, bg) >= min) return m;
+  }
+  return toward;
+}

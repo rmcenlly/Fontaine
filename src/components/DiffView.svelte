@@ -188,7 +188,8 @@
     "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: "color-mix(in srgb, var(--f-git-del) 28%, transparent)" },
     "&.cm-merge-b .cm-changedText": { background: "color-mix(in srgb, var(--f-git-add) 28%, transparent)" },
     ".cm-changedLineGutter": { background: "var(--f-git-mod)" },
-    ".cm-collapsedLines": { color: "var(--f-secondary)", background: "var(--f-chrome-2)", fontFamily: "var(--f-ui-font)", fontSize: "12px" },
+    // A quiet band of the paper itself (the drawer colour made a heavy stripe on light paper).
+    ".cm-collapsedLines": { color: "var(--f-secondary)", background: "var(--f-md-code-bg)", fontFamily: "var(--f-ui-font)", fontSize: "12px" },
   });
 
   onMount(() => {
@@ -292,7 +293,7 @@
     margin-right: 12px;
   }
   .side {
-    color: var(--f-text);
+    color: var(--f-side-fg); /* the toolbar is drawer, not paper */
   }
   .arrow {
     color: var(--f-chrome-dim);
@@ -316,8 +317,12 @@
     border-radius: 3px;
     color: var(--f-side-fg);
   }
+  /* Text actions are secondary buttons (DESIGN.md: buttons), so they don't read as labels beside
+     the sides and the change count. */
   .b.text {
-    padding: 0 8px;
+    height: 22px;
+    padding: 0 9px;
+    border: 1px solid var(--f-chrome-edge);
   }
   .b:hover:not(:disabled) {
     background: var(--f-hover-bg);

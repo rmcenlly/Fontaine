@@ -87,6 +87,7 @@ Your `colors.json` overrides are merged over the theme first, the way
 | `--f-hover-bg` | Row hover | `list.hoverBackground` |
 | `--f-signal` | Red signal edge, dirty dot, fuzzy-match letters | `tab.activeBorderTop` → `activityBar.activeBorder` → `focusBorder` |
 | `--f-focus` | Keyboard focus ring | `focusBorder` |
+| `--f-focus-chrome` / `-select` / `-status` | The ring on the drawer (title bar, rail, sidebar), on a selected row, and on the status bar | derived: `--f-focus` moved toward white or black just far enough for 3:1 on that ground, so a theme that already passes is unchanged |
 | `--f-paper` / `--f-text` | Editor ground and text, active tab, cards | `editor.background` / `editor.foreground` |
 | `--f-tab-bg` / `--f-tab-fg` | Inactive card tab | `tab.inactiveBackground` / `tab.inactiveForeground` |
 | `--f-card-edge` | Card top edge (unselected) | `fontaine.cardEdge` → derived from `--f-paper` |
@@ -130,12 +131,14 @@ The chrome is identical in both modes. Only the editor (paper) and the tabs chan
 | Inactive tab bg / fg | `#C9C3B1` / `#22231F` | `#2E3F38` / `#B9BFB3` |
 | Card edge | `#D3CCB8` | `#33443C` |
 | Muted (line numbers) | `#8A867A` | `#7D8982` |
-| Secondary / placeholder | `#66625A` (4.65:1) | `#8A958E` (5.31:1) |
+| Secondary / placeholder | `#5F5B53` (5.2:1 on paper, 4.6:1 on the code and collapsed-lines band; was `#66625A`) | `#8A958E` (5.31:1) |
 | Current line | `#DDD7C6` | `#1F2A25` |
 | Status bg / fg | `#B89B5E` / `#22231F` | `#B89B5E` / `#22231F` (the same brass, as in the comp) |
 | Badge | `#B89B5E` / `#22231F` | `#B89B5E` / `#22231F` |
-| Git modified / added / deleted / untracked / conflict | `#A9661B` / `#3E7A4F` / `#B4432F` / `#7F7C70` / `#8E3FA0` | `#D9A55B` / `#7FB08A` / `#E07A63` / `#8C9389` / `#C58AD6` |
-| Focus ring | `#3D5A80` | `#8FB3E0` |
+| Git modified / added / deleted / untracked / conflict | the same as dark: they are drawn on the drawer, which is dark in both themes (changed in M7; the old paper-tuned values were 2–3:1 there) | `#D9A55B` / `#7FB08A` / `#E2826C` / `#989E95` / `#C58AD6` (all ≥ 4.6:1 on `#26352F`) |
+| Gutter modified / added | `#937C4B` / `#5C8966` (3:1 on paper) | `#B89B5E` / `#5E8C68` |
+| Error text | `#A93F2C` (4.7:1) | `#E07A63` |
+| Focus ring | `#3D5A80` on paper; `--f-focus-chrome` (`#687E9C`) on the drawer | `#8FB3E0` |
 
 Syntax (`tokenColors`) on paper:
 
@@ -152,8 +155,10 @@ Syntax (`tokenColors`) on paper:
 | Markup heading | `#22231F` bold | `#E1DCCD` bold |
 | Markup link | `#3D5A80` underline | `#8FB3E0` underline |
 
-All body text pairs must reach 4.5:1. M7 runs a contrast check script against both themes and
-against Dark Modern and Light Modern.
+All body text pairs must reach 4.5:1 and non-text marks (focus rings, gutter bars, inactive
+icons) 3:1. `src/lib/theme/contrast.test.ts` checks every pair the UI draws in both Fontaine
+themes and in Dark Modern and Light Modern; Fontaine's themes have no exceptions, and the two
+colours VS Code's themes set below the line are listed there and shown as the theme gives them.
 
 ### Browser surfaces
 
@@ -301,7 +306,7 @@ that changes:
   Alt+F5 as well), `Stage this change` or `Unstage this change`, then at the right `Stage file`,
   open the file, and the side-by-side and inline layout toggles (the current one filled with
   `--f-tab-bg`). Both layouts are read-only, collapse unchanged runs to a `⁝ 6 unchanged lines ⁝`
-  bar, and colour from the git tokens so every theme agrees with the gutter: removed lines 10%
+  band (`--f-md-code-bg`, a shade of the paper, in `--f-secondary`), and colour from the git tokens so every theme agrees with the gutter: removed lines 10%
   `--f-git-del` over the ground, added 10% `--f-git-add`, and the changed characters inside a
   line 28% of the same.
   Side by side keeps both line-number columns; inline shows removed lines without numbers above

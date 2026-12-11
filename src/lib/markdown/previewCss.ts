@@ -30,7 +30,7 @@ hr { border: 0; height: 1px; background: var(--f-md-rule); margin: 1.6em 0; }
 ul, ol { padding-left: 1.6em; }
 li + li, li > ul, li > ol { margin-top: 0.2em; }
 li > ul, li > ol { margin-bottom: 0; }
-li::marker { color: var(--f-signal); }
+li::marker { color: var(--f-signal-text); }
 ul.contains-task-list { list-style: none; padding-left: 0.4em; }
 li.task-list-item > ul { padding-left: 1.6em; }
 li.task-list-item:has(> input:checked) { color: var(--f-secondary); text-decoration: line-through; }
@@ -64,7 +64,7 @@ details > summary { cursor: pointer; font-weight: 600; }
 .markdown-alert { padding: 2px 0 2px 14px; border-left: 3px solid var(--f-md-quote); }
 .markdown-alert-title { font-weight: 650; margin-bottom: 0.3em; }
 .markdown-alert-note .markdown-alert-title, .markdown-alert-tip .markdown-alert-title { color: var(--f-link); }
-.markdown-alert-important .markdown-alert-title { color: var(--f-signal); }
+.markdown-alert-important .markdown-alert-title { color: var(--f-signal-text); }
 .markdown-alert-warning .markdown-alert-title, .markdown-alert-caution .markdown-alert-title { color: var(--f-error); }
 .markdown-alert > :last-child { margin-bottom: 0; }
 .footnotes { font-size: 0.9em; color: var(--f-secondary); border-top: 1px solid var(--f-md-rule); margin-top: 2em; padding-top: 0.8em; }

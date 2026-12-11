@@ -283,10 +283,10 @@ mod timing {
             .build()
             .filter_map(|e| e.ok())
         {
-            if e.file_type().is_some_and(|t| t.is_file()) {
-                if let Some(r) = crate::workspace::rel_path(root, e.path()) {
-                    idx.add_for_test(&r);
-                }
+            if e.file_type().is_some_and(|t| t.is_file())
+                && let Some(r) = crate::workspace::rel_path(root, e.path())
+            {
+                idx.add_for_test(&r);
             }
         }
         let mut m = matchers();

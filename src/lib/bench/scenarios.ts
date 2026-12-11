@@ -145,6 +145,10 @@ export async function shot(view: string, dir: string, files: string[]) {
     inquire.pattern = "workspace.root";
     await runSearch();
     await until(() => inquire.status !== "searching");
+  } else if (view === "focus") {
+    // Programmatic focus with no pointer input yet counts as keyboard focus (:focus-visible).
+    await until(() => !!document.querySelector(".tree .row"), 8000);
+    document.querySelector<HTMLElement>(".tree")?.focus();
   } else if (view === "acquire") {
     openAcquire("tabsvel");
   } else if (view === "theme") {
@@ -158,8 +162,8 @@ export async function shot(view: string, dir: string, files: string[]) {
     if (view === "scm") {
       layout.view = "scm";
     } else if (view === "gutter") {
-      await until(() => !!document.querySelector(".cm-git-gutter .cm-git-mod"), 8000);
-      const mark = document.querySelector<HTMLElement>(".cm-git-gutter .cm-git-mod")!;
+      await until(() => !!document.querySelector(".cm-git-gutter .cm-git-mark"), 8000);
+      const mark = document.querySelector<HTMLElement>(".cm-git-gutter .cm-git-mark")!;
       const r = mark.getBoundingClientRect();
       mark.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: r.left + 1, clientY: r.top + r.height / 2, button: 0 }));
     } else {

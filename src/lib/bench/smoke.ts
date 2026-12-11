@@ -381,9 +381,9 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
   await step("git-remote-error-readable", async () => {
     await switchBranch("broken");
     await until(() => workspace.branch === "broken", "the broken branch");
-    const before = notes.list.length;
+    const seen = new Set(notes.list.map((n) => n.id));
     check(!(await remote("fetch")), "fetching from a missing remote succeeded");
-    const msg = notes.list.slice(before).find((n) => n.kind === "error")?.message ?? "";
+    const msg = newError(seen);
     check(/does not appear to be a git repository/.test(msg) && !/^hint:/m.test(msg), `error was ${JSON.stringify(msg)}`);
   });
 
@@ -391,11 +391,88 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
   await step("git-auth-error-readable", async () => {
     await switchBranch("locked");
     await until(() => workspace.branch === "locked", "the locked branch");
-    const before = notes.list.length;
+    const seen = new Set(notes.list.map((n) => n.id));
     check(!(await remote("fetch")), "fetching from a remote that refuses credentials succeeded");
-    const msg = notes.list.slice(before).find((n) => n.kind === "error")?.message ?? "";
+    const msg = newError(seen);
     check(msg === "Authentication failed for locked. Check your credential helper or SSH key, then retry.", `error was ${JSON.stringify(msg)}`);
   });
 
+  /* ---- M7: every control a screen reader reaches has a name ---- */
+  await step("a11y-control-names", async () => {
+    const { openAcquire, openPalette } = await import("../app.svelte");
+    const { closeQuickPick } = await import("../ui/overlays.svelte");
+    const missing = new Set<string>();
+    const audit = async (where: string) => {
+      await frame();
+      await frame();
+      for (const el of unnamedControls()) missing.add(`${where}: ${describe(el)}`);
+    };
+    layout.sidebarVisible = true;
+    for (const view of ["explorer", "inquire", "scm", "sessions"] as const) {
+      layout.view = view;
+      await audit(view);
+    }
+    // A change to show in the diff view (the git steps leave the tree clean).
+    const b = await open(repoDir, "b.txt");
+    editorRef.view!.dispatch({ changes: { from: 0, insert: "changed\n" }, userEvent: "input.type" });
+    check(await saveTab(b.id), "save failed");
+    await until(() => !!entryAt(`${repoDir}\\b.txt`), "b.txt modified");
+    openDiff(entryAt(`${repoDir}\\b.txt`)!, "worktree");
+    await until(() => !!document.querySelector(".diff .cm-editor"), "a diff view", 8000);
+    await audit("diff");
+    await closeTab(activeTab()!.id);
+    openAcquire("a");
+    await audit("acquire");
+    closeQuickPick();
+    openPalette();
+    await audit("palette");
+    closeQuickPick();
+    check(missing.size === 0, `unnamed controls:\n${[...missing].slice(0, 25).join("\n")}`);
+  });
+
   return { steps };
+}
+
+/** The newest error notification not in `seen`. Notes dismiss themselves on timers, so the list
+ * can shrink while a step runs; matching by id (not by position) is what makes this reliable. */
+function newError(seen: Set<number>): string {
+  return notes.list.find((n) => n.kind === "error" && !seen.has(n.id))?.message ?? "";
+}
+
+const CONTROLS =
+  'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="treeitem"], [role="checkbox"], [role="switch"], [tabindex]:not([tabindex="-1"])';
+
+/** Text a screen reader would announce, without aria-hidden parts (icons). */
+function visibleText(el: Element): string {
+  let out = "";
+  for (const n of el.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE) out += n.textContent;
+    else if (n instanceof Element && n.getAttribute("aria-hidden") !== "true") out += visibleText(n);
+  }
+  return out.trim();
+}
+
+/** A simplified accessible-name computation (aria-label, aria-labelledby, label, contents, title). */
+function accessibleName(el: HTMLElement): string {
+  const label = el.getAttribute("aria-label")?.trim();
+  if (label) return label;
+  const by = el.getAttribute("aria-labelledby");
+  if (by) return by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+    const l = el.labels?.[0] ? visibleText(el.labels[0]) : "";
+    if (l) return l;
+  } else {
+    const t = visibleText(el);
+    if (t) return t;
+  }
+  return el.title.trim();
+}
+
+function unnamedControls(): HTMLElement[] {
+  return [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => el.getClientRects().length > 0 && !accessibleName(el));
+}
+
+function describe(el: HTMLElement): string {
+  const cls = [...el.classList].filter((c) => !c.startsWith("svelte-")).join(".");
+  return `<${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> ${el.outerHTML.slice(0, 120)}`;
 }

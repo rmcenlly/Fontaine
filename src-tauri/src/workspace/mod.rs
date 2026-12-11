@@ -5,11 +5,15 @@
 //! - lazy directory listing for the explorer (`list_dir`), which marks ignored entries instead of
 //!   hiding them, as VS Code does.
 //!
+//! When the walk finishes, small text files are loaded into `cache` for Inquire (see cache.rs).
+//!
 //! Index paths are stored relative to the root with `/` separators.
 
+pub mod cache;
 pub mod ops;
 
 use crate::jobs::CancelToken;
+use cache::ContentCache;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::{WalkBuilder, WalkState};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -69,6 +73,7 @@ impl Index {
 pub struct Ws {
     pub root: PathBuf,
     pub index: Arc<RwLock<Index>>,
+    pub cache: Arc<ContentCache>,
     cancel: CancelToken,
     _watcher: Option<RecommendedWatcher>,
 }
@@ -91,6 +96,11 @@ impl Workspace {
             .read()
             .as_ref()
             .map(|w| (w.root.clone(), w.index.clone()))
+    }
+
+    /// The open workspace's file-content cache, if any.
+    pub fn cache(&self) -> Option<Arc<ContentCache>> {
+        self.current.read().as_ref().map(|w| w.cache.clone())
     }
 }
 
@@ -161,7 +171,7 @@ fn root_ignore(root: &Path) -> Gitignore {
     b.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
-fn index_walk(app: AppHandle, root: PathBuf, index: Arc<RwLock<Index>>, cancel: CancelToken) {
+fn index_walk(app: AppHandle, root: PathBuf, index: Arc<RwLock<Index>>, cache: Arc<ContentCache>, cancel: CancelToken) {
     let started = Instant::now();
     let root_s = root.to_string_lossy().into_owned();
     let (tx, rx) = mpsc::channel::<Vec<String>>();
@@ -248,6 +258,7 @@ fn index_walk(app: AppHandle, root: PathBuf, index: Arc<RwLock<Index>>, cancel: 
     }
     idx.complete = true;
     let count = idx.files.len();
+    let files: Vec<String> = idx.files.iter().map(|f| f.to_string()).collect();
     drop(idx);
     let _ = app.emit(
         "workspace-index",
@@ -258,6 +269,8 @@ fn index_walk(app: AppHandle, root: PathBuf, index: Arc<RwLock<Index>>, cancel: 
             elapsed_ms: started.elapsed().as_millis() as u64,
         },
     );
+    // Same thread, after the index is announced: Inquire already works (from disk) meanwhile.
+    cache.fill(&root, &files, &cancel);
 }
 
 /// Watches the whole tree. Events are coalesced for 75 ms, applied to the index and emitted as
@@ -266,12 +279,26 @@ fn start_watcher(
     app: AppHandle,
     root: PathBuf,
     index: Arc<RwLock<Index>>,
+    cache: Arc<ContentCache>,
     cancel: CancelToken,
 ) -> Option<RecommendedWatcher> {
     let (tx, rx) = mpsc::channel::<notify::Event>();
+    let cb_root = root.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(e) = res {
-            let _ = tx.send(e);
+        // The cache is invalidated here, not after the 75 ms coalescing below, so a search right
+        // after a save never sees the old text. An error (such as a buffer overflow) or a rescan
+        // request means events were lost: drop everything.
+        match res {
+            Ok(e) => {
+                if e.need_rescan() {
+                    cache.clear();
+                } else {
+                    let rels: Vec<String> = e.paths.iter().filter_map(|p| rel_path(&cb_root, p)).collect();
+                    cache.invalidate(rels.iter().map(String::as_str));
+                }
+                let _ = tx.send(e);
+            }
+            Err(_) => cache.clear(),
         }
     })
     .ok()?;
@@ -368,17 +395,19 @@ pub fn open_workspace(
     }
     let root = dunce_canonical(&root);
     let index = Arc::new(RwLock::new(Index::default()));
+    let cache = Arc::new(ContentCache::default());
     let cancel = CancelToken::default();
-    let watcher = start_watcher(app.clone(), root.clone(), index.clone(), cancel.clone());
+    let watcher = start_watcher(app.clone(), root.clone(), index.clone(), cache.clone(), cancel.clone());
     // Replacing the old workspace drops it, which cancels its walk and stops its watcher.
     *ws.current.write() = Some(Ws {
         root: root.clone(),
         index: index.clone(),
+        cache: cache.clone(),
         cancel: cancel.clone(),
         _watcher: watcher,
     });
     let walk_root = root.clone();
-    std::thread::spawn(move || index_walk(app, walk_root, index, cancel));
+    std::thread::spawn(move || index_walk(app, walk_root, index, cache, cancel));
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -547,10 +576,10 @@ pub fn git_head(root: String) -> Option<String> {
 #[cfg(test)]
 pub fn walk_into(root: &Path, index: &mut Index) {
     for e in walker(root).build().flatten() {
-        if e.file_type().is_some_and(|t| t.is_file()) {
-            if let Some(rel) = rel_path(root, e.path()) {
-                index.add(&rel);
-            }
+        if e.file_type().is_some_and(|t| t.is_file())
+            && let Some(rel) = rel_path(root, e.path())
+        {
+            index.add(&rel);
         }
     }
     index.complete = true;

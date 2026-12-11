@@ -19,6 +19,11 @@
   --f-signal: #d0634c;
   --f-secondary: #8a958e;
   --f-focus: #8fb3e0;
+  --f-focus-chrome: #8fb3e0;
+  --f-focus-select: #3d5a80;
+  --f-focus-status: #22231f;
+  --f-select-signal: #b4432f;
+  --f-signal-text: #e07a63;
 
   --f-ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --f-mono-font: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
@@ -93,6 +98,16 @@ textarea {
 }
 
 /* Keyboard focus is always visible; mouse focus is not decorated. */
+/* On the drawer (title bar, rail, sidebar) the ring uses a colour that reads on the drawer ground:
+   a light theme's focus blue is chosen for the paper. */
+header.title,
+nav.rail,
+aside.side {
+  --f-focus: var(--f-focus-chrome);
+}
+footer.status {
+  --f-focus: var(--f-focus-status);
+}
 :focus {
   outline: none;
 }

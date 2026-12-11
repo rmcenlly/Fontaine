@@ -149,6 +149,11 @@ function Add-Result([string] $name, [bool] $ok, [string] $detail = '') { $result
 if ($report.error) { Add-Result 'app run' $false $report.error }
 foreach ($s in $report.steps) { Add-Result "app: $($s.name)" ([bool]$s.ok) "$($s.detail)" }
 
+# The terminal the app left open must not outlive it (a kill-on-close job ends shells at exit).
+Start-Sleep -Milliseconds 500
+$left = @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $proc.Id -and $_.Name -in 'cmd.exe', 'pwsh.exe', 'powershell.exe', 'conhost.exe', 'OpenConsole.exe' })
+Add-Result 'terminal: no shell outlives the app' ($left.Count -eq 0) (($left | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')
+
 function Expect-Bytes([string] $name, [byte[]] $expected) {
   $file = Join-Path $dir $name
   if (-not (Test-Path $file)) { Add-Result "disk: $name" $false 'missing'; return }

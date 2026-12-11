@@ -12,6 +12,7 @@ mod pdf;
 mod markdown;
 mod state;
 mod store;
+mod terminal;
 mod theme;
 mod workspace;
 
@@ -69,6 +70,14 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     bench::mark_process_start();
+    // DLLs load from the app's folder and System32 only, never from PATH. Without this, a library
+    // loaded by name (portable-pty's optional conpty.dll, for one) is taken from whatever program's
+    // folder is first on PATH: another app's console host at best, a planted DLL at worst.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, SetDefaultDllDirectories};
+        SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    }
     // Managed before any plugin: a hand-off can arrive before `setup` runs.
     let mut builder = tauri::Builder::default().manage(launch::PendingLaunches::new());
     // Must be the first plugin: it decides before anything else starts whether this process
@@ -86,6 +95,7 @@ pub fn run() {
             app.manage(git::GitState::default());
             app.manage(workspace::Workspace::default());
             app.manage(acquire::AcquireMatcher::default());
+            app.manage(terminal::Terminals::default());
             create_main_window(app)?;
             bench::mark_setup_done();
             Ok(())
@@ -145,6 +155,11 @@ pub fn run() {
             store::store_write,
             store::store_delete,
             store::store_list,
+            terminal::terminal_shells,
+            terminal::terminal_spawn,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_kill,
             theme::theme_load,
             theme::theme_import,
             theme::theme_list,

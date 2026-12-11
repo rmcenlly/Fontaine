@@ -34,6 +34,7 @@ import {
   ReplaceAll,
   Search,
   SlidersHorizontal,
+  Terminal,
   Trash2,
   Square,
   WholeWord,
@@ -114,6 +115,7 @@ export const icons = {
   inline: Rows2,
   sync: ArrowDownUp,
   publish: CloudUpload,
+  terminal: Terminal,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof icons;

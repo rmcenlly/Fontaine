@@ -145,9 +145,11 @@ idle memory is over budget.
 
 ## Out of scope (for now)
 
-Extensions/plugins, language servers/IntelliSense, a debugger, an integrated terminal and remote
-development. Design the code so a terminal or language servers could be added later without a
-rewrite, but don't build them.
+Extensions/plugins, language servers/IntelliSense, a debugger and remote development. Design the
+code so language servers could be added later without a rewrite, but don't build them.
+
+*Changed 2026-12-11, at the owner's request:* an integrated terminal (Ctrl+J) moved into scope
+after M7. See PLAN.md, Terminal row.
 
 ## How to work
 

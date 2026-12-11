@@ -87,12 +87,39 @@ function bindingsFor(c: Command): string[][] {
 }
 
 /**
+ * Keys the app still takes while a terminal has focus; everything else goes to the shell
+ * (Ctrl+C, Ctrl+R, Ctrl+K and the rest mean something there). Like VS Code's
+ * `commandsToSkipShell`: the panel and view toggles, the palette, Acquire, zoom.
+ */
+export const TERMINAL_PASSTHROUGH = new Set([
+  "ctrl+j",
+  "ctrl+`",
+  "ctrl+shift+`",
+  "ctrl+shift+p",
+  "f1",
+  "ctrl+p",
+  "ctrl+b",
+  "ctrl+shift+e",
+  "ctrl+shift+f",
+  "ctrl+shift+g",
+  "ctrl+shift+h",
+  "ctrl+=",
+  "ctrl+shift+=",
+  "ctrl+-",
+  "ctrl+0",
+  "ctrl+pageup",
+  "ctrl+pagedown",
+]);
+
+/**
  * Global key handler (capture phase). Returns true when the event was consumed.
  * Commands whose `when` is false let the event fall through to the focused control.
+ * `inTerminal`: only `TERMINAL_PASSTHROUGH` keys are handled; the rest reach the shell.
  */
-export function handleKey(e: KeyboardEvent): boolean {
+export function handleKey(e: KeyboardEvent, inTerminal = false): boolean {
   const token = eventToken(e);
   if (!token) return false;
+  if (inTerminal && !pending && !TERMINAL_PASSTHROUGH.has(token)) return false;
   const seq = pending ? [pending, token] : [token];
   let partial = false;
   for (const c of commands.values()) {

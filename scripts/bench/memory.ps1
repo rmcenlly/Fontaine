@@ -7,6 +7,8 @@
 #>
 param(
   [Parameter(Mandatory)] [int] $RootPid,
+  # Other children of Fontaine to count (the terminal's shell and its console host).
+  [string[]] $AlsoInclude = @(),
   [switch] $Json
 )
 
@@ -30,7 +32,7 @@ while ($queue.Count -gt 0) {
     foreach ($c in $children[$id]) {
       # Only WebView2 belongs to Fontaine's tree. Windows reuses PIDs, so an unrelated app whose
       # parent PID happens to match a WebView2 process would otherwise be counted.
-      if ($c.Name -ne 'msedgewebview2.exe') { continue }
+      if ($c.Name -ne 'msedgewebview2.exe' -and $AlsoInclude -notcontains $c.Name) { continue }
       $tree.Add($c); $queue.Enqueue([int]$c.ProcessId)
     }
   }

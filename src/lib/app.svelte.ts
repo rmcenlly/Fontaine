@@ -40,6 +40,15 @@ import { MD_VIEWS, cycleView, hasViews, isHtml, onViewsChanged, rememberedViews,
 import { liveHtmlPreview } from "./ipc/markdown";
 import { gitCommands } from "./git/commands";
 import {
+  closeTerminal,
+  focusOrToggleTerminal,
+  newTerminal,
+  newTerminalWithShell,
+  selectDefaultShell,
+  terminals,
+  toggleTerminal,
+} from "./terminal/terminals.svelte";
+import {
   confirmDeleteSession,
   onSessionChanged,
   pickSession,
@@ -586,6 +595,12 @@ export function registerCommands() {
     { id: "view.inquireReplace", title: "Replace in Folder", category: "View", key: "Ctrl+Shift+H", run: () => showInquire(true) },
     { id: "view.scm", title: "Show Source Control", category: "View", key: "Ctrl+Shift+G", run: () => toggleSidebar("scm") },
     { id: "view.sessions", title: "Show Sessions", category: "View", run: () => toggleSidebar("sessions") },
+    { id: "view.terminal", title: "Toggle Terminal", category: "View", key: "Ctrl+J", run: () => toggleTerminal() },
+    { id: "terminal.focus", title: "Focus Terminal", category: "Terminal", key: "Ctrl+`", run: () => focusOrToggleTerminal() },
+    { id: "terminal.new", title: "New Terminal", category: "Terminal", key: "Ctrl+Shift+`", run: () => newTerminal() },
+    { id: "terminal.newWithShell", title: "New Terminal with Shell…", category: "Terminal", run: () => newTerminalWithShell() },
+    { id: "terminal.close", title: "Close Terminal", category: "Terminal", when: () => terminals.tabs.length > 0, run: () => closeTerminal() },
+    { id: "terminal.selectShell", title: "Select Default Shell…", category: "Terminal", run: () => selectDefaultShell() },
     { id: "session.switch", title: "Switch Session…", category: "Session", key: "Ctrl+Alt+S", run: pickSession },
     { id: "session.new", title: "New Session…", category: "Session", run: promptNewSession },
     { id: "session.saveAs", title: "Save Session As…", category: "Session", run: promptSaveSessionAs },

@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { contrast, flatten } from "./color";
 import { resolveTheme } from "./resolve";
+import { ansiColors, terminalTheme } from "../terminal/theme";
 import light from "./themes/fontaine-light.json";
 import dark from "./themes/fontaine-dark.json";
 import type { VsTheme } from "./types";
@@ -117,6 +118,27 @@ describe("contrast in every shipped theme", () => {
     const failing = rows
       .filter((r) => r.theme === name && r.ok && !THEIRS.has(`${name}: ${r.pair}`))
       .map((r) => `${r.pair} ${r.ratio} < ${r.min} (${r.role})`);
+    expect(failing).toEqual([]);
+  });
+});
+
+/**
+ * Terminal colours. Fontaine's own palettes are tuned to pass as drawn; any theme's colours are
+ * also raised to 4.5:1 at runtime by xterm.js (`minimumContrastRatio`), which is what keeps VS
+ * Code's saturated defaults readable. ANSI black in a dark theme is a ground colour (programs use
+ * it as a background), so it's exempt there.
+ */
+describe("terminal colours in Fontaine's themes", () => {
+  it.each(themes.filter(([n]) => n.startsWith("Fontaine")))("%s: every ANSI foreground meets AA", (_name, theme) => {
+    const resolved = resolveTheme(theme);
+    const term = terminalTheme(resolved);
+    const bg = term.background!;
+    const light = resolved.type === "light";
+    const failing = [{ name: "foreground", color: term.foreground! }, ...ansiColors(resolved)]
+      .filter((c) => light || c.name !== "black")
+      .map((c) => ({ ...c, r: contrast(flatten(c.color, bg), bg) }))
+      .filter((c) => c.r < 4.5)
+      .map((c) => `${c.name} ${c.color} ${c.r.toFixed(2)}`);
     expect(failing).toEqual([]);
   });
 });

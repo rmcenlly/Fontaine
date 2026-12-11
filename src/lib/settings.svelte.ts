@@ -20,6 +20,12 @@ export interface Settings {
   diffInline: boolean;
   /** Fetch from the remote every few minutes while a repository is open. */
   gitAutoFetch: boolean;
+  /** Shell for new terminals: "pwsh", "powershell", "cmd", "gitbash", "wsl" or a path; empty picks the first found. */
+  terminalShell: string;
+  /** Height of the terminal panel in pixels. */
+  terminalHeight: number;
+  /** Terminal font; empty uses the editor font plus any installed Nerd Font for prompt icons. */
+  terminalFontFamily: string;
 }
 
 export const DEFAULTS: Settings = {
@@ -36,6 +42,9 @@ export const DEFAULTS: Settings = {
   markdownDefaultView: "text",
   diffInline: false,
   gitAutoFetch: false,
+  terminalShell: "",
+  terminalHeight: 260,
+  terminalFontFamily: "",
 };
 
 export const settings: Settings = $state({ ...DEFAULTS });

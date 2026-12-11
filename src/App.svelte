@@ -22,6 +22,14 @@
   import { workspace, openFolder } from "./lib/workspace/workspace.svelte";
   import { restoreExpanded, tree } from "./lib/workspace/tree.svelte";
   import { git, initGit, scheduleRefresh as scheduleGitRefresh } from "./lib/git/git.svelte";
+  import { terminals } from "./lib/terminal/terminals.svelte";
+  import type { Component } from "svelte";
+
+  // The terminal panel (and xterm.js) load the first time it opens, then stay mounted.
+  let TerminalPanel = $state<Component | null>(null);
+  $effect(() => {
+    if (terminals.loaded && !TerminalPanel) void import("./components/TerminalPanel.svelte").then((m) => (TerminalPanel = m.default));
+  });
 
   let ready = false;
   let firstPaintWaiters: ((id: string) => void)[] = [];
@@ -42,7 +50,7 @@
   function onKeyDown(e: KeyboardEvent) {
     if (dialog.current) return; // the dialog owns the keyboard
     if (quickPick.current && ["ArrowUp", "ArrowDown", "Enter", "Escape", "Tab", "PageUp", "PageDown"].includes(e.key)) return;
-    handleKey(e);
+    handleKey(e, !!(e.target as Element | null)?.closest?.(".terminal-panel .xterm"));
   }
 
   /** Restart test phases: they run after the normal startup restore, not instead of it. */
@@ -89,6 +97,28 @@
       let report: object;
       try {
         report = await benchDocView(cfg.scenario as "pdf-js", cfg.file);
+      } catch (e) {
+        report = { error: String(e) };
+      }
+      await benchReport({ scenario: cfg.scenario, ...report });
+      return true; // stays open for the memory reading
+    }
+    if (cfg.scenario === "terminal") {
+      markReady();
+      await new Promise((r) => setTimeout(r, 300));
+      const t = await import("./lib/terminal/terminals.svelte");
+      const t0 = performance.now();
+      let report: object;
+      try {
+        await t.toggleTerminal();
+        const x = await import("./lib/terminal/xterm");
+        const key = t.terminals.active;
+        // First output: the shell's prompt (or banner) drawn in the terminal.
+        while (!x.bufferText(key).trim()) {
+          if (performance.now() - t0 > 30000) throw new Error("no output from the shell in 30 s");
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        report = { firstOutputMs: performance.now() - t0, shell: t.terminals.tabs[0]?.title };
       } catch (e) {
         report = { error: String(e) };
       }
@@ -228,6 +258,7 @@
       <!-- Like VS Code: the strip only exists while something is open. -->
       {#if tabsState.tabs.length > 0}<TabStrip />{/if}
       <EditorArea {onPainted} />
+      {#if TerminalPanel}<TerminalPanel />{/if}
     </main>
   </div>
   <StatusBar />
@@ -258,6 +289,8 @@
     flex-direction: column;
     flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
     background: var(--f-paper);
   }
 </style>

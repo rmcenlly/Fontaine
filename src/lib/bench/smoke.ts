@@ -397,6 +397,35 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
     check(msg === "Authentication failed for locked. Check your credential helper or SSH key, then retry.", `error was ${JSON.stringify(msg)}`);
   });
 
+  /* ---- Terminal: Ctrl+J, a shell round trip, key routing, exit and close ---- */
+  await step("terminal-round-trip", async () => {
+    const t = await import("../terminal/terminals.svelte");
+    const ctrl = (code: string, key: string, target: EventTarget = document.body) =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { code, key, ctrlKey: true, bubbles: true, cancelable: true }));
+    // Ctrl+J opens the panel with the default shell.
+    ctrl("KeyJ", "j");
+    await until(() => t.terminals.visible && t.terminals.tabs.length === 1, "Ctrl+J shows a terminal", 8000);
+    const x = await import("../terminal/xterm");
+    await until(() => x.ptyOf(t.terminals.active) !== null, "the default shell starts", 10000);
+    // cmd for the round trip: no profile scripts, same output everywhere.
+    await t.newTerminal("cmd");
+    const key = t.terminals.active;
+    await until(() => x.ptyOf(key) !== null, "cmd starts", 10000);
+    // %COMSPEC:~1,1% is ":" only once cmd has expanded it, so this can't be the typed echo.
+    x.typeInto(key, "echo fontaine-%COMSPEC:~1,1%-ok\r");
+    await until(() => x.bufferText(key).includes("fontaine-:-ok"), "cmd's output in the terminal", 8000);
+    // Keys the shell owns stay in the terminal: Ctrl+N inside it must not open a new file.
+    const tabsBefore = tabsState.tabs.length;
+    ctrl("KeyN", "n", document.querySelector(".terminal-panel .host.on .xterm-helper-textarea")!);
+    await frame();
+    check(tabsState.tabs.length === tabsBefore, "Ctrl+N in the terminal opened a file");
+    // A non-zero exit keeps the tab, marked, until it's closed.
+    x.typeInto(key, "exit 3\r");
+    await until(() => t.terminals.tabs.find((tab) => tab.key === key)?.exit === 3, "exit code 3 shown", 8000);
+    for (const tab of [...t.terminals.tabs]) t.closeTerminal(tab.key);
+    check(t.terminals.tabs.length === 0 && !t.terminals.visible, "closing every terminal hides the panel");
+  });
+
   /* ---- M7: every control a screen reader reaches has a name ---- */
   await step("a11y-control-names", async () => {
     const { openAcquire, openPalette } = await import("../app.svelte");
@@ -427,7 +456,19 @@ export async function runSmoke(dir: string): Promise<{ steps: Step[] }> {
     openPalette();
     await audit("palette");
     closeQuickPick();
+    const t = await import("../terminal/terminals.svelte");
+    await t.newTerminal("cmd");
+    await audit("terminal");
+    t.closeTerminal();
     check(missing.size === 0, `unnamed controls:\n${[...missing].slice(0, 25).join("\n")}`);
+  });
+
+  /* ---- A terminal left open when the app quits; smoke.ps1 checks its shell dies with it ---- */
+  await step("terminal-open-at-quit", async () => {
+    const t = await import("../terminal/terminals.svelte");
+    const x = await import("../terminal/xterm");
+    await t.newTerminal("cmd");
+    await until(() => x.ptyOf(t.terminals.active) !== null, "cmd starts", 10000);
   });
 
   return { steps };

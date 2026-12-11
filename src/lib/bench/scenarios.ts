@@ -151,6 +151,17 @@ export async function shot(view: string, dir: string, files: string[]) {
     document.querySelector<HTMLElement>(".tree")?.focus();
   } else if (view === "acquire") {
     openAcquire("tabsvel");
+  } else if (view === "terminal") {
+    // Two terminals; the active one shows real colour output (git log and status).
+    const t = await import("../terminal/terminals.svelte");
+    const x = await import("../terminal/xterm");
+    await t.newTerminal("pwsh");
+    await t.newTerminal("cmd");
+    const key = t.terminals.active;
+    await until(() => x.ptyOf(key) !== null, 10000);
+    await new Promise((r) => setTimeout(r, 400));
+    x.typeInto(key, "git -c color.ui=always log --oneline --decorate -8 & git -c color.ui=always status -sb\r");
+    await new Promise((r) => setTimeout(r, 2000));
   } else if (view === "theme") {
     await pickTheme();
   } else if (view === "language") {

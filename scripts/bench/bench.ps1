@@ -32,7 +32,7 @@ $budgets = [ordered]@{
   # navigation start to interactive; the total is reported against the measured baseline.
   startupShareMs = 250; startupTotalBaselineMs = 950; idleMemoryMB = 120; workspaceMemoryMB = 250; openLargeMs = 300
   inquireFirstMs = 150; acquireKeystrokeMs = 16; installerMB = 10
-  # M5b: a document view open stays within the workspace budget.
+  # M5b: a document view open stays within the workspace budget; so does an open terminal.
   docViewMemoryMB = 250
 }
 
@@ -206,6 +206,22 @@ foreach ($kind in 'html-preview', 'pdf-js-open', 'pdf-js') {
   }
 }
 
+# Terminal ------------------------------------------------------------------------------------
+# Ctrl+J with the default shell: time to its first output, then memory with it open (the shell,
+# its console host and everything they started count, as they would in Task Manager's tree).
+if (Want 'terminal') {
+  $r = Start-Scenario 'terminal'
+  $rep = Wait-Report $r 60000
+  Start-Sleep -Seconds $IdleSettleSeconds
+  $shells = 'conhost.exe', 'OpenConsole.exe', 'pwsh.exe', 'powershell.exe', 'cmd.exe', 'bash.exe', 'wsl.exe'
+  $mem = & "$PSScriptRoot/memory.ps1" -RootPid $r.proc.Id -AlsoInclude $shells
+  Stop-Fontaine $r.proc
+  $results.scenarios.terminal = [ordered]@{
+    privateWorkingSetMB = $mem.privateWorkingSetMB; processCount = $mem.processCount
+    firstOutputMs = [math]::Round([double]$rep.firstOutputMs, 0); shell = $rep.shell; error = $rep.error; processes = $mem.processes
+  }
+}
+
 # Installer size -------------------------------------------------------------------------------
 if (Want 'installer') {
   $nsis = Get-ChildItem "$PSScriptRoot/../../src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue |
@@ -234,6 +250,7 @@ foreach ($kind in 'html-preview', 'pdf-js-open', 'pdf-js') {
   $label = @{ 'html-preview' = 'HTML preview open'; 'pdf-js-open' = '100-page PDF, pdf.js, first page'; 'pdf-js' = '100-page PDF, pdf.js, after paging through' }[$kind]
   $rows += [pscustomobject]@{ Metric = "$label memory"; Value = "$($s.$kind.privateWorkingSetMB) MB ($($s.$kind.processCount) procs, first paint $($s.$kind.firstPaintMs) ms)"; Budget = "< $($budgets.docViewMemoryMB) MB"; Pass = $s.$kind.privateWorkingSetMB -lt $budgets.docViewMemoryMB }
 }
+if ($s.terminal) { $rows += [pscustomobject]@{ Metric = "Terminal open ($($s.terminal.shell)) memory"; Value = "$($s.terminal.privateWorkingSetMB) MB ($($s.terminal.processCount) procs, first output $($s.terminal.firstOutputMs) ms)"; Budget = "< $($budgets.docViewMemoryMB) MB"; Pass = $s.terminal.privateWorkingSetMB -lt $budgets.docViewMemoryMB } }
 if ($s.installer -and $s.installer.sizeMB) { $rows += [pscustomobject]@{ Metric = 'Installer size'; Value = "$($s.installer.sizeMB) MB"; Budget = "< $($budgets.installerMB) MB"; Pass = $s.installer.sizeMB -lt $budgets.installerMB } }
 
 $rows | Format-Table -AutoSize | Out-String | Write-Host

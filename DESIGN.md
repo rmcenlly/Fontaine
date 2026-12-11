@@ -58,7 +58,9 @@ editor. It shows up nowhere else. No wood grain, textures, skeuomorphic drawers 
 - **Tabs row** (36px): card tabs on a `--f-chrome` ground (see components). It overflows into
   horizontal scroll with a "more tabs" menu at the end.
 - **Editor**: CodeMirror fills the area. The gutter holds line numbers and git markers.
-- **Bottom panel** (later: Inquire replace preview, problems): reserved but not built in M1.
+- **Bottom panel: the terminal** (Ctrl+J), under the editor and above the status bar, 260px by
+  default, resizable from its top edge (120px to 70% of the window). Hidden, it takes no space;
+  its shells keep running.
 - **Status bar** (26px): a brass strip. State is on the left, and right-hand items each sit in a
   cell divided by a 1px `--f-status-divider` rule.
 - **Overlays** (Acquire, command palette, Inquire quick view, dialogs) drop from 8px below the
@@ -139,6 +141,23 @@ The chrome is identical in both modes. Only the editor (paper) and the tabs chan
 | Gutter modified / added | `#937C4B` / `#5C8966` (3:1 on paper) | `#B89B5E` / `#5E8C68` |
 | Error text | `#A93F2C` (4.7:1) | `#E07A63` |
 | Focus ring | `#3D5A80` on paper; `--f-focus-chrome` (`#687E9C`) on the drawer | `#8FB3E0` |
+
+Terminal (`terminal.ansi*`), drawn from the syntax palette, every foreground at least 4.5:1 on
+paper (ANSI black on dark paper is a ground colour and exempt). Other themes keep their own
+terminal colours; xterm.js raises any foreground under 4.5:1 at runtime (`minimumContrastRatio`).
+
+| ANSI | Light | Dark |
+|---|---|---|
+| Black / bright | `#22231F` / `#5F5B53` | `#0F1512` / `#8A958E` |
+| Red / bright | `#A93F2C` / `#943523` | `#E07A63` / `#EE9580` |
+| Green / bright | `#356B44` / `#2F6B40` | `#9CC79F` / `#B5DBB7` |
+| Yellow / bright | `#765710` / `#654A0C` | `#D9C27F` / `#E8D59A` |
+| Blue / bright | `#3D5A80` / `#2F4D75` | `#8FB3E0` / `#AECBEF` |
+| Magenta / bright | `#8E3FA0` / `#7D3590` | `#C58AD6` / `#D6A6E4` |
+| Cyan / bright | `#2A6A66` / `#22605C` | `#86C2BC` / `#A6D7D2` |
+| White / bright | `#5F5B53` / `#3A3A33` | `#CFC9BA` / `#F1ECDF` |
+
+On a light page the "bright" colours are darker, not lighter: brightness there means emphasis.
 
 Syntax (`tokenColors`) on paper:
 
@@ -236,6 +255,19 @@ that changes:
   opens a picker. Provisional items (indexing, fetching) are italic, weight 400, at 75% opacity.
 - **Rail badge:** a 15px-tall pill in `--f-badge-bg`/`--f-badge-fg`, 10px weight 700, tabular
   figures.
+- **Terminal panel:**
+  - Header (30px) on `--f-tabs-ground`: the label `TERMINAL` (label style) at 14px from the left,
+    then one card tab per terminal: a 13px terminal icon and the shell's name (or the title the
+    shell sets), 12px, padding 0 12px, 3px top radius, a 2px gap. Inactive is `--f-tab-bg` at
+    24px; the active tab is `--f-paper` at 27px, weight 600, joining the terminal below with no
+    line, as editor tabs join the page. A terminal whose shell has ended shows its name in italic
+    at 75%.
+  - Actions at the right on hover or focus, as on label headings: New terminal, New terminal
+    with shell…, Close terminal, Hide panel.
+  - Body: the terminal on its theme background (`terminal.background`, else paper), padding
+    6px 4px 2px 14px, the editor's code font and size, a bar caret that blinks only while focused.
+  - A 1px `--f-chrome-edge` rule separates it from the editor. The resize strip is a focusable
+    separator like the sidebar's; focused, it shows as a 2px `--f-focus` line.
 - **Buttons** (dialogs, source control):
   - Primary: `--f-status-bg` fill (brass), `--f-status-fg` text, 3px radius, 26px tall.
   - Secondary: transparent with a 1px `--f-chrome-edge` border.

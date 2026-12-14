@@ -54,6 +54,26 @@ class BulletWidget extends WidgetType {
   }
 }
 
+/** A list item's indent and marker as one fixed-width slot, the marker at its right (as the preview). */
+class ListMarkWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly indent: number,
+  ) {
+    super();
+  }
+  eq(o: ListMarkWidget) {
+    return o.label === this.label && o.indent === this.indent;
+  }
+  toDOM() {
+    const s = document.createElement("span");
+    s.className = "cm-md-li";
+    s.style.width = `${this.indent}em`;
+    s.textContent = this.label;
+    return s;
+  }
+}
+
 class CheckboxWidget extends WidgetType {
   constructor(readonly checked: boolean) {
     super();
@@ -243,6 +263,18 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
         if (name === "ListMark") {
           const list = n.node.parent?.parent?.name;
           const task = n.node.nextSibling?.name === "Task";
+          const l = doc.lineAt(n.from);
+          if (!raw && /^[ \t]*$/.test(doc.sliceString(l.from, n.from))) {
+            // The indent and marker become one slot as wide as the preview's list padding, and the
+            // line hangs from it, so wrapped text lines up under the item's text.
+            const depth = listDepth(n.node);
+            const label = task ? "" : list === "OrderedList" ? doc.sliceString(n.from, n.to) : ["•", "◦", "▪"][depth % 3];
+            const indent = depth * 1.6 + (task ? 0.4 : 1.6);
+            const end = doc.sliceString(n.to, n.to + 1) === " " ? n.to + 1 : n.to;
+            out.push(Decoration.replace({ widget: new ListMarkWidget(label, indent) }).range(l.from, end));
+            out.push(Decoration.line({ attributes: { style: `padding-left: ${indent}em; text-indent: -${indent}em` } }).range(l.from));
+            return;
+          }
           if (list === "BulletList" && !raw) {
             // A task item shows its checkbox instead of a bullet.
             if (task) hideMark(n.from, n.to, true);
@@ -394,6 +426,61 @@ const tableField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+/* ---------- Paragraph reflow (line-break replacements need a state field) ---------- */
+
+class SoftBreakWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    return Object.assign(document.createElement("span"), { textContent: " " });
+  }
+}
+const softBreak = Decoration.replace({ widget: new SoftBreakWidget() });
+
+/**
+ * Joins a paragraph's hard-wrapped source lines into one flowing line, as the preview renders
+ * them, so prose fills the column the way code blocks and tables do. A break stays where it is
+ * next to a line the selection touches (that line is edited as typed, and Enter must visibly make a
+ * new line), and at a Markdown hard break (two trailing spaces or a backslash). Pure: tests call it.
+ */
+export function buildSoftBreaks(state: EditorState): DecorationSet {
+  const b = new RangeSetBuilder<Decoration>();
+  const active = activeLines(state);
+  const doc = state.doc;
+  syntaxTree(state).iterate({
+    enter: (n) => {
+      if (n.name !== "Paragraph") return n.name === "Document" || n.name === "Blockquote" || n.name === "BulletList" || n.name === "OrderedList" || n.name === "ListItem";
+      const first = doc.lineAt(n.from).number;
+      const last = doc.lineAt(n.to).number;
+      let quoted = false;
+      for (let p = n.node.parent; p; p = p.parent) if (p.name === "Blockquote") quoted = true;
+      for (let i = first; i < last; i++) {
+        if (active.has(i) || active.has(i + 1)) continue;
+        const l = doc.line(i);
+        if (/( {2,}|\\)$/.test(l.text)) continue;
+        const next = doc.line(i + 1);
+        // The next line's text starts after its indent (and `>` marks inside a quote).
+        const lead = (quoted ? /^[ \t>]*/ : /^[ \t]*/).exec(next.text)![0].length;
+        const from = l.from + l.text.trimEnd().length;
+        const to = Math.min(next.from + lead, n.to);
+        b.add(from, to, softBreak);
+      }
+      return false;
+    },
+  });
+  return b.finish();
+}
+
+const softBreakField = StateField.define<DecorationSet>({
+  create: buildSoftBreaks,
+  update(deco, tr) {
+    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return buildSoftBreaks(tr.state);
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 /* ---------- Table and inline rendering for widgets ---------- */
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -492,6 +579,7 @@ const liveTheme = EditorView.theme({
   ".cm-md-link": { color: "var(--f-link)", textDecoration: "underline", textDecorationThickness: "1px", textUnderlineOffset: "2px", cursor: "pointer" },
   ".cm-md-bullet": { display: "inline-block", width: "1.1em", color: "var(--f-signal-text)" },
   ".cm-md-listmark": { color: "var(--f-signal-text)" },
+  ".cm-md-li": { display: "inline-block", boxSizing: "border-box", paddingRight: "0.5em", textAlign: "right", textIndent: "0", color: "var(--f-signal-text)" },
   ".cm-md-task": { margin: "0 0.45em 0 0", verticalAlign: "-0.1em", accentColor: "var(--f-signal)", cursor: "pointer" },
   ".cm-md-quote": { color: "var(--f-secondary)", borderLeft: "3px solid var(--f-md-quote)", paddingLeft: "14px !important" },
   ".cm-md-hr": { backgroundImage: "linear-gradient(var(--f-md-rule), var(--f-md-rule))", backgroundSize: "100% 1px", backgroundPosition: "center", backgroundRepeat: "no-repeat" },
@@ -509,9 +597,12 @@ const liveTheme = EditorView.theme({
     minWidth: "100%",
     width: "max-content",
   },
-  ".cm-md-block-first": { borderRadius: "4px 4px 0 0", paddingTop: "6px !important" },
-  ".cm-md-block-last": { borderRadius: "0 0 4px 4px", paddingBottom: "6px !important" },
-  ".cm-md-fence": { color: "var(--f-muted)" },
+  // 10px top and bottom, as the preview's <pre>.
+  ".cm-md-block-first": { borderRadius: "4px 4px 0 0", paddingTop: "10px !important" },
+  ".cm-md-block-last": { borderRadius: "0 0 4px 4px", paddingBottom: "10px !important" },
+  // A fence the cursor isn't on folds to nothing, leaving the block's padding (the preview shows no
+  // fences). Moving onto it shows the ``` and language again.
+  ".cm-md-fence": { fontSize: "0", lineHeight: "0", color: "var(--f-muted)" },
   ".cm-md-html": { color: "var(--f-secondary)", fontFamily: "var(--f-code-font)", fontSize: "0.88em" },
   ".cm-md-table-line": { fontFamily: "var(--f-code-font)", fontSize: "var(--f-code-size)", whiteSpace: "pre", overflowWrap: "normal" },
   ".cm-md-table-wrap": { padding: "6px 0", overflowX: "auto", cursor: "text" },
@@ -541,7 +632,7 @@ function linkClicks(open: (href: string) => void) {
 export function markdownLive(openLink: (href: string) => void): Extension {
   // Live is for reading: prose always wraps to the column, whatever the wordWrap setting (code
   // blocks and tables opt out in liveTheme).
-  return [EditorView.editorAttributes.of({ class: "cm-md-live" }), EditorView.lineWrapping, inlinePlugin, tableField, liveTheme, linkClicks(openLink), auditFilter];
+  return [EditorView.editorAttributes.of({ class: "cm-md-live" }), EditorView.lineWrapping, inlinePlugin, tableField, softBreakField, liveTheme, linkClicks(openLink), auditFilter];
 }
 
 /** Only the audit, for tests and for the text view (task toggles from the preview use it too). */

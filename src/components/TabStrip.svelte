@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "../lib/ui/Icon.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import ViewSwitch from "./ViewSwitch.svelte";
   import { activate, closeOthers, closeTab, closeToRight, moveTab, tabsState, togglePin, type Tab } from "../lib/tabs/tabs.svelte";
   import { schedulePersist } from "../lib/app.svelte";
 
@@ -78,6 +79,7 @@
   });
 </script>
 
+<div class="row">
 <div class="tabs" role="tablist" aria-label="Open editors" bind:this={strip} onwheel={onWheel}>
   {#each tabsState.tabs as tab, i (tab.id)}
     {#if drag && drag.over === i}<span class="drop" aria-hidden="true"></span>{/if}
@@ -127,23 +129,32 @@
   {/each}
   {#if drag && drag.over === tabsState.tabs.length}<span class="drop" aria-hidden="true"></span>{/if}
 </div>
+<ViewSwitch />
+</div>
 
 {#if menu}
   <ContextMenu items={contextItems(menu.tab)} x={menu.x} y={menu.y} label="Tab" onClose={() => (menu = null)} />
 {/if}
 
 <style>
+  /* Tabs on the left (scrolling), the active file's view buttons pinned at the right. */
+  .row {
+    display: flex;
+    height: var(--f-tabs-h);
+    background: var(--f-tabs-ground, var(--f-chrome));
+    flex: none;
+  }
   .tabs {
     display: flex;
     align-items: flex-end;
     gap: 2px;
-    height: var(--f-tabs-h);
+    height: 100%;
     padding-left: 6px;
-    background: var(--f-tabs-ground, var(--f-chrome));
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
-    flex: none;
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .tabs::-webkit-scrollbar {
     display: none;

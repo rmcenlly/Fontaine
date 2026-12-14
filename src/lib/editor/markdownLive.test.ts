@@ -3,7 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import type { DecorationSet } from "@codemirror/view";
-import { buildInline, buildTables, inlineHtml, liveAudit, liveEdit, renderTable, splitRow, taskToggle } from "./markdownLive";
+import { buildInline, buildSoftBreaks, buildTables, inlineHtml, liveAudit, liveEdit, renderTable, splitRow, taskToggle } from "./markdownLive";
 import { codeLanguageId } from "./languagePacks";
 import { resolveLocal } from "../ipc/markdown";
 import { findHeadingLine, slug } from "../markdown/links";
@@ -69,6 +69,17 @@ describe("markdown live view", () => {
     expect(lines).toBe(3);
   });
 
+  it("joins a paragraph's wrapped lines, except next to the cursor and at hard breaks", () => {
+    const doc = ["one a", "one b ", "one c", "", "hard  ", "break", "", "- item", "  more", "", "> quote", "> more", "", "```", "code", "next", "```"].join("\n");
+    const joined = (s: EditorState) => replaced(buildSoftBreaks(s)).map(([f, t]) => s.sliceDoc(f, t));
+    const away = stateOf(doc, doc.length);
+    // "one a|one b |one c", "- item|more", "> quote|more"; not the hard break or the code.
+    expect(joined(away)).toEqual(["\n", " \n", "\n  ", "\n> "]);
+    // The cursor on "one b" keeps both of its breaks; the other paragraphs stay joined.
+    const on = stateOf(doc, doc.indexOf("one b"));
+    expect(joined(on)).toEqual(["\n  ", "\n> "]);
+  });
+
   it("never changes the document while the cursor walks every line", () => {
     for (const sep of ["\n", "\r\n"]) {
       const doc = DOC.replace(/\n/g, sep);
@@ -77,6 +88,7 @@ describe("markdown live view", () => {
         s = s.update({ selection: { anchor: s.doc.line(n).from } }).state;
         buildInline(s, all(s));
         buildTables(s);
+        buildSoftBreaks(s);
       }
       expect(s.sliceDoc()).toBe(doc);
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import TitleBar from "./components/TitleBar.svelte";
   import Rail from "./components/Rail.svelte";
   import Sidebar from "./components/Sidebar.svelte";
@@ -16,7 +17,7 @@
   import { handleExternalChange, openPath, restoreTabs, savedHooks, setRecentFiles, tabsState } from "./lib/tabs/tabs.svelte";
   import { initSessions } from "./lib/sessions/sessions.svelte";
   import { restoreRememberedViews } from "./lib/markdown/views.svelte";
-  import { appReady, benchConfig, benchReport, launchPaths, onFileChanged, onLaunch, quit, basename, takePendingLaunches, type Launch } from "./lib/ipc/files";
+  import { appReady, benchConfig, benchReport, launchPaths, onFileChanged, onLaunch, quit, basename, statFile, takePendingLaunches, type Launch } from "./lib/ipc/files";
   import { settings, reloadSettings } from "./lib/settings.svelte";
   import { applyTheme, reloadColorOverrides } from "./lib/theme/runtime.svelte";
   import { workspace, openFolder } from "./lib/workspace/workspace.svelte";
@@ -32,6 +33,20 @@
   });
 
   let ready = false;
+
+  // Files dragged in from Explorer (or anywhere) open as tabs; a dropped folder becomes the
+  // workspace. Tauri's native handler supplies the full paths, which HTML drag events don't.
+  let dropping = $state(false);
+  async function openDropped(paths: string[]) {
+    let folder: string | null = null;
+    for (const p of paths) {
+      const st = await statFile(p).catch(() => null);
+      if (!st?.exists) continue;
+      if (st.isDir) folder ??= p;
+      else await openPath(p);
+    }
+    if (folder) await openFolder(folder);
+  }
   let firstPaintWaiters: ((id: string) => void)[] = [];
 
   function onPainted(tabId: string) {
@@ -213,6 +228,17 @@
     })();
 
     onFileChanged((e) => handleExternalChange(e.path, e.removed)).then((u) => unlisteners.push(u));
+    getCurrentWebview()
+      .onDragDropEvent((e) => {
+        const d = e.payload;
+        if (d.type === "enter" || d.type === "over") dropping = true;
+        else if (d.type === "leave") dropping = false;
+        else {
+          dropping = false;
+          void openDropped(d.paths);
+        }
+      })
+      .then((u) => unlisteners.push(u));
     getCurrentWindow()
       .onCloseRequested((e) => {
         e.preventDefault();
@@ -264,6 +290,7 @@
       {#if tabsState.tabs.length > 0}<TabStrip />{/if}
       <EditorArea {onPainted} />
       {#if TerminalPanel}<TerminalPanel />{/if}
+      {#if dropping}<div class="drop" aria-hidden="true"><span>Drop to open</span></div>{/if}
     </main>
   </div>
   <StatusBar />
@@ -297,5 +324,25 @@
     min-height: 0;
     overflow: hidden;
     background: var(--f-paper);
+    position: relative;
+  }
+  /* While files are dragged over the window: the editor area is the target. */
+  .drop {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--f-paper) 72%, transparent);
+    outline: 2px dashed var(--f-focus);
+    outline-offset: -8px;
+    pointer-events: none;
+    z-index: 20;
+  }
+  .drop span {
+    padding: 6px 14px;
+    border-radius: 4px;
+    background: var(--f-chrome-2);
+    color: var(--f-chrome-fg);
+    font-weight: 600;
   }
 </style>

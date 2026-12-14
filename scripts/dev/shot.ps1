@@ -6,6 +6,8 @@
 #>
 param(
   [string] $ProcessName = "fontaine",
+  # Capture this process only (a test instance), not whichever Fontaine window is largest.
+  [int] $ProcessId = 0,
   [Parameter(Mandatory)] [string] $Out
 )
 
@@ -41,7 +43,8 @@ public static class Win {
 "@
 [Win]::SetProcessDPIAware() | Out-Null
 $pids = [System.Collections.Generic.HashSet[uint32]]::new()
-Get-Process $ProcessName -ErrorAction Stop | ForEach-Object { [void]$pids.Add([uint32]$_.Id) }
+$procs = if ($ProcessId) { Get-Process -Id $ProcessId -ErrorAction Stop } else { Get-Process $ProcessName -ErrorAction Stop }
+$procs | ForEach-Object { [void]$pids.Add([uint32]$_.Id) }
 $h = [Win]::Largest($pids)
 if ($h -eq [IntPtr]::Zero) { throw "No visible window for $ProcessName" }
 # PrintWindow captures the window without bringing it to the front, so typing meant for

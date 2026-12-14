@@ -27,9 +27,13 @@ fn app_ready(
     marks: Option<serde_json::Value>,
 ) {
     let _ = window.show();
-    // Bench, smoke and screenshot runs must not take the keyboard from whatever the user is doing.
+    // Bench, smoke and screenshot runs must not take the keyboard from whatever the user is doing,
+    // nor cover it: they go behind every other window (screenshots use PrintWindow, which draws a
+    // covered window anyway).
     if bench::config().is_none() {
         let _ = window.set_focus();
+    } else {
+        send_to_back(&window);
     }
     if bench::on_ready(marks) {
         // Startup runs exit cleanly so the next launch does not pay for WebView2 crash recovery.
@@ -39,6 +43,17 @@ fn app_ready(
         });
     }
 }
+
+#[cfg(windows)]
+fn send_to_back(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe { SetWindowPos(hwnd.0 as _, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
+}
+
+#[cfg(not(windows))]
+fn send_to_back(_window: &tauri::WebviewWindow) {}
 
 #[tauri::command]
 fn quit(app: tauri::AppHandle) {

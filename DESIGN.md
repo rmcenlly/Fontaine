@@ -56,7 +56,13 @@ editor. It shows up nowhere else. No wood grain, textures, skeuomorphic drawers 
   label style, then the view body. Headings are `DRAWER · <PROJECT>` for Explorer, `INQUIRE`,
   `SOURCE CONTROL`, `SESSIONS`.
 - **Tabs row** (36px): card tabs on a `--f-chrome` ground (see components). It overflows into
-  horizontal scroll with a "more tabs" menu at the end.
+  horizontal scroll with a "more tabs" menu at the end. For a Markdown or HTML file, the right end
+  holds the view switch: a segmented control (Text, Live, Split, Preview; HTML has no Live), 22px
+  segments on a `--f-chrome-2` well with a 1px `--f-chrome-edge` border, the current view in tab
+  card stock at weight 600. HTML adds a separate **Browser** button for the script-running window.
+  Files dropped on the window open as tabs (a folder becomes the workspace), with a dashed
+  `--f-focus` frame and "Drop to open" over the editor while dragging. Double-clicking the title
+  bar maximizes or restores.
 - **Editor**: CodeMirror fills the area. The gutter holds line numbers and git markers.
 - **Bottom panel: the terminal** (Ctrl+J), under the editor and above the status bar, 260px by
   default, resizable from its top edge (120px to 70% of the window). Hidden, it takes no space;
@@ -284,8 +290,11 @@ that changes:
     most 96rem centred on `--f-paper` with 32px side padding, no gutter (`--f-md-measure`). It was
     46rem (about 80 characters), changed 2026-12-11 at the owner's request for less side margin.
     "Toggle Markdown Full Width" (setting `markdownFullWidth`) removes the cap. Live always wraps
-    prose to the column (whatever `wordWrap` says); code blocks and tables keep their line breaks,
-    and a code line wider than the column carries its shading with it. Headings step 1.75 / 1.4 / 1.18 / 1.05em at
+    prose to the column (whatever `wordWrap` says) and, like the preview, joins a paragraph's
+    hard-wrapped source lines, except next to the cursor's line and at hard breaks. List items hang
+    from a 1.6em-per-level marker slot (0.4em for tasks), as in the preview. Fences fold away
+    unless the cursor is on them. Code blocks and tables keep their line breaks, and a code line
+    wider than the column carries its shading with it. Headings step 1.75 / 1.4 / 1.18 / 1.05em at
     weight 650; h1 and h2 in the preview carry a 1px `--f-md-rule` underline. Code (inline and
     blocks) is Cascadia on `--f-md-code-bg` with a 3–4px radius. Links are `--f-link`,
     underlined 1px. Bullets and list numbers are `--f-signal`, the one brass touch in the page;

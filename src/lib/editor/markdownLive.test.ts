@@ -3,7 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import type { DecorationSet } from "@codemirror/view";
-import { buildInline, buildSoftBreaks, buildTables, inlineHtml, liveAudit, liveEdit, renderTable, splitRow, taskToggle } from "./markdownLive";
+import { buildInline, buildSoftBreaks, buildBlocks, inlineHtml, liveAudit, liveEdit, renderTable, splitRow, taskToggle } from "./markdownLive";
 import { codeLanguageId } from "./languagePacks";
 import { resolveLocal } from "../ipc/markdown";
 import { findHeadingLine, slug } from "../markdown/links";
@@ -61,12 +61,48 @@ describe("markdown live view", () => {
   it("draws a table when the cursor is outside it, and shows its source inside", () => {
     const away = stateOf(DOC, 0);
     let widgets = 0;
-    buildTables(away).between(0, 1e9, (_f, _t, d) => void (d.spec.block && widgets++));
+    buildBlocks(away).between(0, 1e9, (_f, _t, d) => void (d.spec.block && widgets++));
     expect(widgets).toBe(1);
     const inside = stateOf(DOC, DOC.indexOf("| 1 |") + 2);
     let lines = 0;
-    buildTables(inside).between(0, 1e9, (_f, _t, d) => void (d.spec.class === "cm-md-table-line" && lines++));
+    buildBlocks(inside).between(0, 1e9, (_f, _t, d) => void (d.spec.class === "cm-md-table-line" && lines++));
     expect(lines).toBe(3);
+  });
+
+  it("draws a code block without its fences when the cursor is outside it, and its lines inside", () => {
+    const doc = ["Intro", "", "```sh", "a long line", "", "  two", "```", "", "    indented", "    code", "", "- item", "  ```", "  listed", "  ```", "", "end"].join("\n");
+    type W = { lines: { text: string }[][]; skip: number; indent: number[] };
+    const widgets = (s: EditorState) => {
+      const out: { from: number; to: number; w: W }[] = [];
+      buildBlocks(s).between(0, 1e9, (from, to, d) => void (d.spec.block && out.push({ from, to, w: d.spec.widget as W })));
+      return out;
+    };
+    const text = (w: W) => w.lines.map((l) => l.map((r) => r.text).join(""));
+    const away = stateOf(doc, 0);
+    const ws = widgets(away);
+    // The fenced block (fences hidden) and the indented one (indent stripped); not the listed one,
+    // which shares its lines with the list.
+    expect(ws.map((x) => text(x.w))).toEqual([["a long line", "", "  two"], ["indented", "code"]]);
+    expect(ws.map((x) => away.sliceDoc(x.from, x.to))).toEqual(["```sh\na long line\n\n  two\n```", "    indented\n    code"]);
+    expect(ws[0].w.skip).toBe(1);
+    expect(ws[1].w.indent).toEqual([4, 4]);
+    // No line styling under a drawn block; the listed block keeps its shaded lines.
+    const inline = buildInline(away, all(away));
+    expect(classesAt(inline, doc.indexOf("a long line")).join(" ")).not.toContain("cm-md-block");
+    expect(classesAt(inline, doc.indexOf("  listed")).join(" ")).toContain("cm-md-block");
+    // The cursor in a block shows its source as shaded lines instead.
+    const inside = stateOf(doc, doc.indexOf("two"));
+    expect(widgets(inside).map((x) => text(x.w))).toEqual([["indented", "code"]]);
+    expect(classesAt(buildInline(inside, all(inside)), doc.indexOf("a long line")).join(" ")).toContain("cm-md-block");
+  });
+
+  it("draws an unclosed fence to the end of the document", () => {
+    const doc = "```\nopen\nstill";
+    let lines: string[] = [];
+    buildBlocks(stateOf("x\n\n" + doc, 0)).between(0, 1e9, (_f, _t, d) => {
+      if (d.spec.block) lines = (d.spec.widget as { lines: { text: string }[][] }).lines.map((l) => l.map((r) => r.text).join(""));
+    });
+    expect(lines).toEqual(["open", "still"]);
   });
 
   it("joins a paragraph's wrapped lines, except next to the cursor and at hard breaks", () => {
@@ -87,7 +123,7 @@ describe("markdown live view", () => {
       for (let n = 1; n <= s.doc.lines; n++) {
         s = s.update({ selection: { anchor: s.doc.line(n).from } }).state;
         buildInline(s, all(s));
-        buildTables(s);
+        buildBlocks(s);
         buildSoftBreaks(s);
       }
       expect(s.sliceDoc()).toBe(doc);

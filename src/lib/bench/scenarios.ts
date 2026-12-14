@@ -190,10 +190,20 @@ export async function shot(view: string, dir: string, files: string[]) {
     }
   } else if (view.startsWith("md-")) {
     // md-live, md-split, md-preview: the active (last opened) Markdown file in that view.
+    // md-live-click also clicks 100px into the last line of the first drawn code block, which
+    // should show its source with the cursor there (the status bar shows where).
     const { setView } = await import("../markdown/views.svelte");
     const { activeTab } = await import("../tabs/tabs.svelte");
     const tab = activeTab();
-    if (tab) setView(tab, view.slice(3) as "live" | "split" | "preview");
+    const click = view === "md-live-click";
+    if (tab) setView(tab, (click ? "live" : view.slice(3)) as "live" | "split" | "preview");
+    if (click) {
+      await until(() => !!document.querySelector(".cm-md-codeline"), 8000);
+      const line = [...document.querySelectorAll<HTMLElement>(".cm-md-codeblock")][0].querySelectorAll<HTMLElement>(".cm-md-codeline");
+      const r = line[line.length - 1].getBoundingClientRect();
+      const at = { bubbles: true, clientX: r.left + 100, clientY: r.top + r.height / 2, button: 0 };
+      document.elementFromPoint(at.clientX, at.clientY)?.dispatchEvent(new MouseEvent("mousedown", at));
+    }
   }
 }
 

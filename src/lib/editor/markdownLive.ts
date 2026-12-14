@@ -10,8 +10,9 @@
  */
 import { Annotation, EditorState, Facet, RangeSetBuilder, StateField, type Extension, type Range, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { syntaxTree } from "@codemirror/language";
-import type { SyntaxNode } from "@lezer/common";
+import { highlightingFor, syntaxTree } from "@codemirror/language";
+import { highlightTree, type Tag } from "@lezer/highlight";
+import type { SyntaxNode, SyntaxNodeRef } from "@lezer/common";
 
 /** Tags this module's own transactions; the audit filter checks every one of them. */
 export const liveEdit = Annotation.define<"task">();
@@ -144,6 +145,78 @@ class TableWidget extends WidgetType {
       view.focus();
     });
     return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+/** One highlighted run of a code line: its text and the theme's class for it ("" for none). */
+export type CodeRun = { text: string; cls: string };
+
+/**
+ * A code block the cursor isn't in, drawn like the preview's `<pre>`: fences hidden, long lines
+ * scrolling inside the block. `skip` is how many source lines come before the first code line
+ * (1 for the opening fence) and `indent[k]` how many characters line k lost (an indented block's
+ * four spaces), so a click can put the cursor on the character that was clicked.
+ */
+class CodeWidget extends WidgetType {
+  constructor(
+    readonly lines: CodeRun[][],
+    readonly skip: number,
+    readonly indent: number[],
+    readonly key: string,
+  ) {
+    super();
+  }
+  eq(o: CodeWidget) {
+    return o.key === this.key;
+  }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-md-codeblock";
+    const pre = wrap.appendChild(document.createElement("pre"));
+    this.lines.forEach((runs, k) => {
+      if (k) pre.append("\n");
+      const line = pre.appendChild(document.createElement("span"));
+      line.className = "cm-md-codeline";
+      for (const r of runs) line.append(r.cls ? Object.assign(document.createElement("span"), { className: r.cls, textContent: r.text }) : r.text);
+    });
+    // Clicking puts the cursor where you clicked, which reveals the block's source for editing.
+    // A press on the block's own scrollbar scrolls it instead.
+    wrap.addEventListener("mousedown", (e) => {
+      const box = pre.getBoundingClientRect();
+      if (e.button !== 0 || e.clientY - box.top >= pre.clientTop + pre.clientHeight) return;
+      e.preventDefault();
+      const { k, col } = this.hit(pre, e.clientX, e.clientY);
+      const doc = view.state.doc;
+      const start = doc.lineAt(view.posAtDOM(wrap));
+      const n = Math.min(start.number + this.skip + k, doc.lines);
+      const l = doc.line(n);
+      view.dispatch({ selection: { anchor: Math.min(l.from + (this.indent[k] ?? 0) + col, l.to) } });
+      view.focus();
+    });
+    return wrap;
+  }
+  /** The code line and column under a point (the end of the last line when nothing is). */
+  hit(pre: HTMLElement, x: number, y: number): { k: number; col: number } {
+    const last = { k: this.lines.length - 1, col: this.lines.at(-1)?.reduce((n, r) => n + r.text.length, 0) ?? 0 };
+    const caret = document.caretPositionFromPoint?.(x, y);
+    const node = caret?.offsetNode;
+    if (!caret || !node || !pre.contains(node)) return last;
+    const lineEl = (node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement)?.closest(".cm-md-codeline");
+    if (!lineEl) {
+      // Between lines (on a "\n"): the line before it, at its end.
+      const r = document.createRange();
+      r.setStart(pre, 0);
+      r.setEnd(node, caret.offset);
+      const before = r.toString().split("\n");
+      return { k: before.length - 1, col: before.at(-1)!.length };
+    }
+    const r = document.createRange();
+    r.setStart(lineEl, 0);
+    r.setEnd(node, caret.offset);
+    return { k: [...pre.querySelectorAll(".cm-md-codeline")].indexOf(lineEl), col: r.toString().length };
   }
   ignoreEvent() {
     return true;
@@ -314,6 +387,7 @@ export function buildInline(state: EditorState, ranges: readonly { from: number;
           return;
         }
         if (name === "FencedCode" || name === "CodeBlock") {
+          if (drawnAsWidget(doc, active, n)) return false; // the block field draws it
           const first = doc.lineAt(n.from).number;
           const last = doc.lineAt(n.to).number;
           for (let i = first; i <= last; i++) {
@@ -393,13 +467,80 @@ const inlinePlugin = ViewPlugin.fromClass(
 
 /* ---------- Tables (block widgets need a state field) ---------- */
 
-/** Tables not touched by the selection, drawn as real tables. Pure: tests call it. */
-export function buildTables(state: EditorState): DecorationSet {
+/**
+ * Whether a code block is drawn as a widget: it sits at the top level and none of its lines is
+ * touched by the selection. Inside a list or quote it shares lines with other syntax, so it stays
+ * as text there.
+ */
+function drawnAsWidget(doc: EditorState["doc"], active: Set<number>, n: SyntaxNodeRef): boolean {
+  if (n.node.parent?.name !== "Document") return false;
+  const last = doc.lineAt(n.to).number;
+  for (let i = doc.lineAt(n.from).number; i <= last; i++) if (active.has(i)) return false;
+  return true;
+}
+
+/** A code block's lines as highlighted runs, with the theme's classes, as the editor shows them. */
+function codeWidget(state: EditorState, name: string, from: number, to: number): CodeWidget {
+  const doc = state.doc;
+  const first = doc.lineAt(from).number;
+  let last = doc.lineAt(to).number;
+  let skip = 0;
+  if (name === "FencedCode") {
+    skip = 1;
+    // An unclosed fence runs to the end of the document; a closed one ends on its fence line.
+    if (last > first && /^\s*(`{3,}|~{3,})\s*$/.test(doc.line(last).text)) last--;
+  }
+  const lineNos: number[] = [];
+  for (let i = first + skip; i <= last; i++) lineNos.push(i);
+  const indent = lineNos.map((i) => (name === "CodeBlock" ? (/^( {1,4}|\t)/.exec(doc.line(i).text)?.[0].length ?? 0) : 0));
+
+  const spans: { from: number; to: number; cls: string }[] = [];
+  if (lineNos.length) {
+    const highlighter = { style: (tags: readonly Tag[]) => highlightingFor(state, tags) };
+    highlightTree(syntaxTree(state), highlighter, (f, t, cls) => void spans.push({ from: f, to: t, cls }), doc.line(lineNos[0]).from, doc.line(lineNos.at(-1)!).to);
+  }
+  let si = 0;
+  const lines = lineNos.map((n, k) => {
+    const l = doc.line(n);
+    const runs: CodeRun[] = [];
+    let pos = l.from + indent[k];
+    while (si < spans.length && spans[si].to <= pos) si++;
+    for (let j = si; pos < l.to; ) {
+      const s = spans[j];
+      if (!s || s.from >= l.to) {
+        runs.push({ text: doc.sliceString(pos, l.to), cls: "" });
+        break;
+      }
+      if (s.from > pos) runs.push({ text: doc.sliceString(pos, s.from), cls: "" });
+      const end = Math.min(s.to, l.to);
+      const start = Math.max(s.from, pos);
+      if (end > start) runs.push({ text: doc.sliceString(start, end), cls: s.cls });
+      pos = Math.max(pos, end);
+      if (s.to <= l.to) j++;
+    }
+    return runs;
+  });
+  if (!lines.length) lines.push([]);
+  const key = JSON.stringify([skip, indent, lines]);
+  return new CodeWidget(lines, skip, indent, key);
+}
+
+/**
+ * Tables and code blocks not touched by the selection, drawn as a real table and as a block like
+ * the preview's (its long lines scroll inside it, not the page). Pure: tests call it.
+ */
+export function buildBlocks(state: EditorState): DecorationSet {
   const b = new RangeSetBuilder<Decoration>();
   const active = activeLines(state);
   const doc = state.doc;
   syntaxTree(state).iterate({
     enter: (n) => {
+      if (n.name === "FencedCode" || n.name === "CodeBlock") {
+        if (drawnAsWidget(doc, active, n)) {
+          b.add(doc.lineAt(n.from).from, doc.lineAt(n.to).to, Decoration.replace({ widget: codeWidget(state, n.name, n.from, n.to), block: true }));
+        }
+        return false;
+      }
       if (n.name !== "Table") return n.name === "Document" || n.name === "Blockquote" || n.name === "BulletList" || n.name === "OrderedList" || n.name === "ListItem";
       const first = doc.lineAt(n.from);
       const last = doc.lineAt(n.to);
@@ -417,10 +558,10 @@ export function buildTables(state: EditorState): DecorationSet {
   return b.finish();
 }
 
-const tableField = StateField.define<DecorationSet>({
-  create: buildTables,
+const blockField = StateField.define<DecorationSet>({
+  create: buildBlocks,
   update(deco, tr) {
-    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return buildTables(tr.state);
+    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return buildBlocks(tr.state);
     return deco;
   },
   provide: (f) => EditorView.decorations.from(f),
@@ -559,6 +700,8 @@ const liveTheme = EditorView.theme({
   },
   "&.cm-md-live .cm-line": { padding: "0" },
   "&.cm-md-live .cm-activeLine": { backgroundColor: "transparent" },
+  // ...except a code line keeps its block's shading while the cursor is on it.
+  "&.cm-md-live .cm-activeLine.cm-md-block": { backgroundColor: "var(--f-md-code-bg)" },
   ".cm-md-h": { fontWeight: "650", lineHeight: "1.3", color: "var(--f-md-heading, var(--f-text))" },
   ".cm-md-h1": { fontSize: "1.75em", paddingTop: "0.5em !important" },
   ".cm-md-h2": { fontSize: "1.4em", paddingTop: "0.45em !important" },
@@ -589,13 +732,25 @@ const liveTheme = EditorView.theme({
     lineHeight: "var(--f-code-lh)",
     backgroundColor: "var(--f-md-code-bg)",
     padding: "0 14px !important",
-    // Code keeps its line breaks (prose wraps; see markdownLive). A line wider than the column (a
-    // diagram) keeps its shading instead of spilling past the block; shorter lines fill the column.
-    whiteSpace: "pre",
-    overflowWrap: "normal",
+    // A block being edited is plain lines, so it can't scroll on its own as the drawn block does:
+    // a line wider than the column wraps, anywhere if it must (a URL). Letting it run on spilled
+    // it past the shading and gave Live a sideways scrollbar sized only while it was on screen.
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
     boxSizing: "border-box",
-    minWidth: "100%",
-    width: "max-content",
+  },
+  // A block the cursor isn't in, as the preview's <pre>: long lines scroll inside it.
+  ".cm-md-codeblock": { cursor: "text" },
+  ".cm-md-codeblock pre": {
+    margin: "0",
+    fontFamily: "var(--f-code-font)",
+    fontSize: "var(--f-code-size)",
+    lineHeight: "var(--f-code-lh)",
+    backgroundColor: "var(--f-md-code-bg)",
+    borderRadius: "4px",
+    padding: "10px 14px",
+    whiteSpace: "pre",
+    overflowX: "auto",
   },
   // 10px top and bottom, as the preview's <pre>.
   ".cm-md-block-first": { borderRadius: "4px 4px 0 0", paddingTop: "10px !important" },
@@ -630,9 +785,10 @@ function linkClicks(open: (href: string) => void) {
 
 /** The live view. `openLink` follows a link's target (a URL, a relative file or `#anchor`). */
 export function markdownLive(openLink: (href: string) => void): Extension {
-  // Live is for reading: prose always wraps to the column, whatever the wordWrap setting (code
-  // blocks and tables opt out in liveTheme).
-  return [EditorView.editorAttributes.of({ class: "cm-md-live" }), EditorView.lineWrapping, inlinePlugin, tableField, softBreakField, liveTheme, linkClicks(openLink), auditFilter];
+  // Live is for reading: the page wraps to the column, whatever the wordWrap setting, and never
+  // scrolls sideways. Drawn code blocks and tables scroll inside their own box, as in the preview;
+  // a code block being edited wraps its long lines, and a table's source line opts out (liveTheme).
+  return [EditorView.editorAttributes.of({ class: "cm-md-live" }), EditorView.lineWrapping, inlinePlugin, blockField, softBreakField, liveTheme, linkClicks(openLink), auditFilter];
 }
 
 /** Only the audit, for tests and for the text view (task toggles from the preview use it too). */

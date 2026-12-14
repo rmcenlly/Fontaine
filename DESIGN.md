@@ -326,8 +326,11 @@ gives 20px at 13px). Comfortable density used to raise code to 14 / 22px.
     prose to the column (whatever `wordWrap` says) and, like the preview, joins a paragraph's
     hard-wrapped source lines, except next to the cursor's line and at hard breaks. List items hang
     from a 1.6em-per-level marker slot (0.4em for tasks), as in the preview. Fences fold away
-    unless the cursor is on them. Code blocks and tables keep their line breaks, and a code line
-    wider than the column carries its shading with it. Headings step 1.75 / 1.4 / 1.18 / 1.05em at
+    unless the cursor is on them. Code blocks the cursor isn't in are drawn as the preview's
+    `<pre>`: fences hidden, highlighted, and a line wider than the column scrolls inside the
+    block, never the page. Clicking puts the cursor on the clicked character and shows the
+    block's source, whose long lines wrap (anywhere, for a URL) while it's being edited. Blocks
+    inside a list or quote stay as shaded lines. Tables keep their line breaks. Headings step 1.75 / 1.4 / 1.18 / 1.05em at
     weight 650; h1 and h2 in the preview carry a 1px `--f-md-rule` underline. Code (inline and
     blocks) is Cascadia on `--f-md-code-bg` with a 3–4px radius. Links are `--f-link`,
     underlined 1px. Bullets and list numbers are `--f-signal`, the one brass touch in the page;

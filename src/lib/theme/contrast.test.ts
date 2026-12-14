@@ -142,3 +142,24 @@ describe("terminal colours in Fontaine's themes", () => {
     expect(failing).toEqual([]);
   });
 });
+
+/**
+ * Code colours: every token foreground in Fontaine's themes reads at AA on the editor paper.
+ * Markdown and diff rules are left out: they follow the preview, and some light ones are below.
+ */
+const MARKUP_RULES = new Set(["Heading", "Bold", "Italic", "Strike", "Link", "Quote", "Inline code", "Inserted", "Deleted", "Changed", "Invalid"]);
+describe("syntax colours in Fontaine's themes", () => {
+  it.each(themes.filter(([n]) => n.startsWith("Fontaine")))("%s: every code colour meets AA on paper", (_name, theme) => {
+    const paper = theme.colors!["editor.background"];
+    const colours = [
+      ...(theme.tokenColors ?? []).filter((r) => !MARKUP_RULES.has(r.name ?? "")).map((r) => [r.name ?? String(r.scope), r.settings.foreground] as const),
+      ...Object.entries(theme.semanticTokenColors ?? {}).map(([k, v]) => [k, typeof v === "string" ? v : v.foreground] as const),
+    ];
+    const failing = colours
+      .filter(([, c]) => c)
+      .map(([n, c]) => ({ n, c, r: contrast(flatten(c!, paper), paper) }))
+      .filter((x) => x.r < 4.5)
+      .map((x) => `${x.n} ${x.c} ${x.r.toFixed(2)}`);
+    expect(failing).toEqual([]);
+  });
+});

@@ -76,6 +76,8 @@ export interface ReplaceReport {
 }
 
 export const openWorkspace = (root: string) => invoke<WorkspaceInfo>("open_workspace", { root });
+/** What walks and listings hide: .gitignore'd files (when `gitignore`) and the user's patterns. */
+export const setWorkspaceFilters = (gitignore: boolean, exclude: string[]) => invoke<void>("set_workspace_filters", { gitignore, exclude });
 export const workspaceStatus = () => invoke<{ count: number; done: boolean } | null>("workspace_status");
 export const closeWorkspace = () => invoke<void>("close_workspace");
 export const listDir = (path: string) => invoke<DirEntry[]>("list_dir", { path });

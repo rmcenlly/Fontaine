@@ -36,6 +36,7 @@
   --f-tabs-h: 36px;
   --f-card-h: 38px;
   --f-status-h: 26px;
+  /* Defaults only: App.svelte sets both from editorFontSize and editorLineHeight. */
   --f-code-size: 13px;
   --f-code-lh: 20px;
   --f-indent: 12px;
@@ -52,8 +53,6 @@
   --f-tabs-h: 38px;
   --f-card-h: 44px;
   --f-status-h: 28px;
-  --f-code-size: 14px;
-  --f-code-lh: 22px;
   --f-indent: 14px;
 }
 
@@ -110,6 +109,11 @@ footer.status {
 }
 :focus {
   outline: none;
+}
+
+/* highlightCurrentLine off. */
+:root[data-current-line="off"] .cm-activeLine {
+  background-color: transparent;
 }
 :focus-visible {
   outline: 2px solid var(--f-focus);

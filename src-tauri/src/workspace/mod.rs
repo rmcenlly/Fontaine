@@ -145,26 +145,88 @@ fn in_git_dir(rel: &str) -> bool {
     rel == ".git" || rel.starts_with(".git/")
 }
 
+/// What the user's settings leave out of the workspace: `.gitignore` rules (`filesUseGitignore`)
+/// and their own patterns (`filesExclude`, gitignore syntax, matched from the workspace root).
+#[derive(Clone)]
+struct Filters {
+    gitignore: bool,
+    exclude: Vec<String>,
+    root: Option<PathBuf>,
+}
+
+static FILTERS: RwLock<Filters> = RwLock::new(Filters {
+    gitignore: true,
+    exclude: Vec::new(),
+    root: None,
+});
+
+/// Sets the filters for the next walk. The frontend reopens the folder after a change.
+#[tauri::command]
+pub fn set_workspace_filters(gitignore: bool, exclude: Vec<String>) {
+    let mut f = FILTERS.write();
+    f.gitignore = gitignore;
+    f.exclude = exclude.into_iter().map(|p| p.trim().replace('\\', "/")).filter(|p| !p.is_empty() && !p.starts_with('#')).collect();
+}
+
+/// The user's exclude patterns as a matcher rooted at the workspace (or `fallback`).
+fn exclude_matcher(f: &Filters, fallback: &Path) -> Gitignore {
+    if f.exclude.is_empty() {
+        return Gitignore::empty();
+    }
+    let mut b = GitignoreBuilder::new(f.root.as_deref().unwrap_or(fallback));
+    for p in &f.exclude {
+        let _ = b.add_line(None, p);
+    }
+    b.build().unwrap_or_else(|_| Gitignore::empty())
+}
+
+/// Walks go top-down and prune excluded folders, so only the entry itself needs matching. A path
+/// outside the matcher's root (the `ignore` crate panics on those) is matched by its name alone.
+fn excluded(m: &Gitignore, path: &Path, is_dir: bool) -> bool {
+    if m.is_empty() {
+        return false;
+    }
+    match path.strip_prefix(m.path()) {
+        Ok(rel) => m.matched(rel, is_dir).is_ignore(),
+        Err(_) => path.file_name().is_some_and(|n| m.matched(Path::new(n), is_dir).is_ignore()),
+    }
+}
+
 /// The walker every workspace scan uses, so Acquire, Inquire and the explorer agree on what is
 /// ignored. Hidden files are included (VS Code shows dotfiles); `.git` itself is skipped.
 pub fn walker(root: &Path) -> WalkBuilder {
+    let f = FILTERS.read().clone();
+    walker_with(root, &f)
+}
+
+fn walker_with(root: &Path, f: &Filters) -> WalkBuilder {
+    let gitignore = f.gitignore;
+    let ex = exclude_matcher(f, root);
     let mut b = WalkBuilder::new(root);
     b.hidden(false)
-        .git_ignore(true)
-        .git_global(true)
-        .git_exclude(true)
-        .ignore(true)
+        .git_ignore(gitignore)
+        .git_global(gitignore)
+        .git_exclude(gitignore)
+        .ignore(gitignore)
         .parents(true)
         .require_git(false)
         .follow_links(false)
-        .filter_entry(|e| e.file_name() != ".git");
+        .filter_entry(move |e| e.file_name() != ".git" && !excluded(&ex, e.path(), e.file_type().is_some_and(|t| t.is_dir())));
     b
 }
 
 /// Root-level ignore rules, used to filter live watcher additions without re-walking. Nested
 /// `.gitignore` files are not consulted here; the next full walk (reopen) corrects any drift.
+/// The user's exclude patterns are added as more lines.
 fn root_ignore(root: &Path) -> Gitignore {
     let mut b = GitignoreBuilder::new(root);
+    let f = FILTERS.read();
+    for p in &f.exclude {
+        let _ = b.add_line(None, p);
+    }
+    if !f.gitignore {
+        return b.build().unwrap_or_else(|_| Gitignore::empty());
+    }
     b.add(root.join(".gitignore"));
     b.add(root.join(".ignore"));
     b.add(root.join(".git").join("info").join("exclude"));
@@ -394,6 +456,7 @@ pub fn open_workspace(
         return Err(format!("{} is not a folder", root.display()));
     }
     let root = dunce_canonical(&root);
+    FILTERS.write().root = Some(root.clone());
     let index = Arc::new(RwLock::new(Index::default()));
     let cache = Arc::new(ContentCache::default());
     let cancel = CancelToken::default();
@@ -510,9 +573,11 @@ pub fn list_dir_sync(dir: &Path) -> Result<Vec<DirEntry>, String> {
         .filter(|e| e.depth() == 1)
         .map(|e| e.file_name().to_os_string())
         .collect();
+    // Excluded entries are hidden outright; ignored ones are listed, dimmed.
+    let ex = exclude_matcher(&FILTERS.read().clone(), dir);
     let mut out: Vec<DirEntry> = rd
         .flatten()
-        .filter(|e| e.file_name() != ".git")
+        .filter(|e| e.file_name() != ".git" && !excluded(&ex, &e.path(), e.file_type().is_ok_and(|t| t.is_dir())))
         .map(|e| {
             let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
             let name = e.file_name();
@@ -625,6 +690,33 @@ mod tests {
                 "src/main.rs"
             ]
         );
+    }
+
+    #[test]
+    fn user_filters_hide_patterns_and_can_ignore_gitignore() {
+        let t = fixture();
+        let files = |f: &Filters| {
+            let mut v: Vec<String> = walker_with(t.path(), f)
+                .build()
+                .flatten()
+                .filter(|e| e.file_type().is_some_and(|ft| ft.is_file()))
+                .filter_map(|e| rel_path(t.path(), e.path()))
+                .collect();
+            v.sort();
+            v
+        };
+        let f = |gitignore: bool, exclude: &[&str]| Filters {
+            gitignore,
+            exclude: exclude.iter().map(|s| s.to_string()).collect(),
+            root: Some(t.path().to_path_buf()),
+        };
+        // A bare name hides that folder anywhere; a glob hides matching files.
+        let hidden = files(&f(true, &["inner", "*.txt"]));
+        assert_eq!(hidden, vec![".env", ".gitignore", "src/main.rs"]);
+        // Not following .gitignore brings node_modules and debug.log back.
+        let all = files(&f(false, &[]));
+        assert!(all.contains(&"debug.log".to_string()), "{all:?}");
+        assert!(all.iter().any(|p| p.starts_with("node_modules/")), "{all:?}");
     }
 
     #[test]

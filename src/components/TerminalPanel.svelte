@@ -27,7 +27,11 @@
     void settings.editorFontFamily;
     void settings.terminalFontFamily;
     void settings.density;
-    restyle();
+    void settings.editorFontSize;
+    void settings.terminalFontSize;
+    void settings.terminalScrollback;
+    // After App.svelte's effect has written --f-code-size, which codeSize() reads.
+    queueMicrotask(restyle);
   });
 
   function tabKey(e: KeyboardEvent) {

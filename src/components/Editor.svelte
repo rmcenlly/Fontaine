@@ -3,9 +3,9 @@
   import { EditorView } from "@codemirror/view";
   import { EditorState } from "@codemirror/state";
   import { editorRef } from "../lib/app.svelte";
-  import { getDocState, getTab, onActiveDocChange, scrollTops, setDocState, takeRestore, tabsState, type Tab } from "../lib/tabs/tabs.svelte";
+  import { bindEditorView, getDocState, getTab, onActiveDocChange, scrollTops, setDocState, takeRestore, tabsState, type Tab } from "../lib/tabs/tabs.svelte";
   import { baseText, entryAt, git, relPath, setIndexText } from "../lib/git/git.svelte";
-  import { gitC, highlightC, highlightExt, languageC, liveC, wrapC, wrapExt } from "../lib/editor/setup";
+  import { gitC, highlightC, highlightExt, languageC, liveC, prefsC, prefsExt, prefsKey, wrapC, wrapExt } from "../lib/editor/setup";
   import type { Extension } from "@codemirror/state";
   import { activeTab } from "../lib/tabs/tabs.svelte";
   import { dirname } from "../lib/ipc/files";
@@ -24,14 +24,14 @@
   /** Theme/wrap configuration each stored state was last updated to. */
   const configured = new Map<string, string>();
 
-  const configKey = () => `${themeState.version}|${settings.wordWrap}`;
+  const configKey = () => `${themeState.version}|${settings.wordWrap}|${prefsKey()}`;
 
   function syncConfig(id: string, state: EditorState, large: boolean): EditorState {
     const key = configKey();
     if (configured.get(id) === key) return state;
     configured.set(id, key);
     return state.update({
-      effects: [highlightC.reconfigure(highlightExt(large)), wrapC.reconfigure(wrapExt(settings.wordWrap && !large))],
+      effects: [highlightC.reconfigure(highlightExt(large)), wrapC.reconfigure(wrapExt(settings.wordWrap && !large)), prefsC.reconfigure(prefsExt())],
     }).state;
   }
 
@@ -206,6 +206,7 @@
       },
     });
     editorRef.view = view;
+    const unbind = bindEditorView(view, () => currentId);
     const off = onActiveDocChange(install);
     const active = tabsState.tabs.find((t) => t.id === tabsState.activeId) ?? null;
     if (active?.loaded) install(active);
@@ -213,6 +214,7 @@
     view.scrollDOM.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       off();
+      unbind();
       view.destroy();
       editorRef.view = null;
     };
@@ -227,7 +229,7 @@
     configured.delete(currentId);
     const large = tab.large;
     configured.set(currentId, configKey());
-    view.dispatch({ effects: [highlightC.reconfigure(highlightExt(large)), wrapC.reconfigure(wrapExt(settings.wordWrap && !large))] });
+    view.dispatch({ effects: [highlightC.reconfigure(highlightExt(large)), wrapC.reconfigure(wrapExt(settings.wordWrap && !large)), prefsC.reconfigure(prefsExt())] });
   });
 </script>
 

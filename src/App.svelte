@@ -13,15 +13,15 @@
   import Notes from "./components/Notes.svelte";
   import { handleKey } from "./lib/commands/registry.svelte";
   import { dialog, quickPick } from "./lib/ui/overlays.svelte";
-  import { layout, loadAppState, persistNow, requestQuit, schedulePersist } from "./lib/app.svelte";
-  import { handleExternalChange, openPath, restoreTabs, savedHooks, setRecentFiles, tabsState } from "./lib/tabs/tabs.svelte";
+  import { layout, loadAppState, persistNow, requestQuit, schedulePersist, setZoom } from "./lib/app.svelte";
+  import { autoSaveAll, handleExternalChange, openPath, restoreTabs, savedHooks, setRecentFiles, tabsState } from "./lib/tabs/tabs.svelte";
   import { initSessions } from "./lib/sessions/sessions.svelte";
   import { restoreRememberedViews } from "./lib/markdown/views.svelte";
   import { appReady, benchConfig, benchReport, launchPaths, onFileChanged, onLaunch, quit, basename, statFile, takePendingLaunches, type Launch } from "./lib/ipc/files";
-  import { settings, reloadSettings } from "./lib/settings.svelte";
+  import { codeLineHeight, settings, reloadSettings } from "./lib/settings.svelte";
   import { applyTheme, reloadColorOverrides } from "./lib/theme/runtime.svelte";
-  import { workspace, openFolder } from "./lib/workspace/workspace.svelte";
-  import { restoreExpanded, tree } from "./lib/workspace/tree.svelte";
+  import { applyFilters, workspace, openFolder } from "./lib/workspace/workspace.svelte";
+  import { expandedList, restoreExpanded, tree } from "./lib/workspace/tree.svelte";
   import { git, initGit, scheduleRefresh as scheduleGitRefresh } from "./lib/git/git.svelte";
   import { terminals } from "./lib/terminal/terminals.svelte";
   import type { Component } from "svelte";
@@ -189,7 +189,7 @@
       let launch: Launch | null = null;
       if (!bench) {
         const saved = await loadAppState();
-        if (saved?.layout) Object.assign(layout, saved.layout);
+        if (saved?.layout) Object.assign(layout, { ...saved.layout, zoom: 1 });
         if (saved?.workspace?.recent) workspace.recent = saved.workspace.recent;
         setRecentFiles(saved?.recentFiles ?? []);
         restoreRememberedViews(saved?.markdownViews);
@@ -245,6 +245,22 @@
         requestQuit();
       })
       .then((u) => unlisteners.push(u));
+    const onBlur = () => settings.autoSave === "onFocusChange" && void autoSaveAll();
+    window.addEventListener("blur", onBlur);
+    unlisteners.push(() => window.removeEventListener("blur", onBlur));
+    // Ctrl + wheel zooms the whole window (mouseWheelZoom). Deltas add up so a touchpad's many
+    // small steps zoom at the same pace as a mouse's notches.
+    let wheel = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || !settings.mouseWheelZoom) return;
+      e.preventDefault();
+      wheel += e.deltaY;
+      if (Math.abs(wheel) < 50) return;
+      setZoom(layout.zoom + (wheel < 0 ? 0.1 : -0.1));
+      wheel = 0;
+    };
+    window.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    unlisteners.push(() => window.removeEventListener("wheel", onWheel, true));
     const onHide = () => document.visibilityState === "hidden" && persistNow();
     document.addEventListener("visibilitychange", onHide);
     unlisteners.push(() => document.removeEventListener("visibilitychange", onHide));
@@ -265,6 +281,42 @@
 
   $effect(() => {
     document.documentElement.dataset.density = settings.density;
+  });
+
+  // The code font (editor, Markdown code, terminal fallback) follows the editor font settings.
+  $effect(() => {
+    const root = document.documentElement;
+    const f = settings.editorFontFamily.trim();
+    if (f) root.style.setProperty("--f-code-font", f);
+    else root.style.removeProperty("--f-code-font");
+    root.style.setProperty("--f-code-size", `${settings.editorFontSize}px`);
+    root.style.setProperty("--f-code-lh", `${codeLineHeight(settings.editorFontSize, settings.editorLineHeight)}px`);
+    root.style.setProperty("--f-code-ligatures", settings.editorFontLigatures ? "normal" : "none");
+    root.dataset.currentLine = settings.highlightCurrentLine ? "on" : "off";
+  });
+
+  // Fontaine starts at the base zoom, and changing the setting moves the window to it; Ctrl+= and
+  // Ctrl+- step from there and Ctrl+0 comes back.
+  let lastBase = 100;
+  $effect(() => {
+    const base = settings.baseZoom;
+    if (base !== lastBase) setZoom(base / 100);
+    lastBase = base;
+  });
+
+  // Changing what to hide (Follow .gitignore, Files to Hide) reopens the folder with the new
+  // filters, keeping the Explorer's open folders. Debounced: the patterns are typed.
+  let filterTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void settings.filesUseGitignore;
+    void settings.filesExclude;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(async () => {
+      const root = workspace.root;
+      if (!root || !(await applyFilters())) return;
+      const open = expandedList();
+      if (await openFolder(root)) await restoreExpanded(open);
+    }, 500);
   });
 
   // Markdown's reading column (live view and preview; the preview's shadow root inherits it).

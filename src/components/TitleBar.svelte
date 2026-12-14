@@ -11,7 +11,7 @@
   import markUrl from "../assets/mark.svg";
 
   const MENUS: Record<string, (string | "-")[]> = {
-    File: ["file.new", "file.open", "file.openFolder", "file.revealRecent", "-", "session.switch", "session.new", "session.saveAs", "-", "file.save", "file.saveAs", "file.saveAll", "-", "file.close", "file.closeAll", "-", "app.quit"],
+    File: ["file.new", "file.open", "file.openFolder", "file.revealRecent", "-", "session.switch", "session.new", "session.saveAs", "-", "file.save", "file.saveAs", "file.saveAll", "-", "file.close", "file.closeAll", "-", "pref.settings", "pref.settingsJson", "-", "app.quit"],
     Edit: ["edit.undo", "edit.redo", "-", "edit.find", "edit.gotoLine", "-", "status.encoding", "status.eol", "status.indent"],
     View: ["view.palette", "-", "view.explorer", "view.inquire", "view.scm", "view.sessions", "view.sidebar", "-", "view.wordWrap", "markdown.cycle", "markdown.fullWidth", "view.theme", "view.density", "-", "view.zoomIn", "view.zoomOut", "view.zoomReset"],
     Go: ["view.acquire", "edit.gotoLine", "-", "go.nextEditor", "go.prevEditor", "go.switchEditor"],

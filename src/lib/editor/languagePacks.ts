@@ -42,7 +42,17 @@ const PACKS: Record<string, () => Promise<Extension>> = {
   vue: async () => (await import("@codemirror/lang-html")).html(),
   python: async () => (await import("@codemirror/lang-python")).python(),
   xml: async () => (await import("@codemirror/lang-xml")).xml(),
-  yaml: async () => (await import("@codemirror/lang-yaml")).yaml(),
+  // Plain values (`port: 8080`, `name: web`) are strings, as in VS Code's YAML grammar; Lezer
+  // tags them as untyped content, which themes leave in the text colour, so keys and values blur.
+  yaml: async () => {
+    const [{ yaml, yamlLanguage }, { LanguageSupport }, { styleTags, tags }] = await Promise.all([
+      import("@codemirror/lang-yaml"),
+      import("@codemirror/language"),
+      import("@lezer/highlight"),
+    ]);
+    const lang = yamlLanguage.configure({ props: [styleTags({ Literal: tags.string, BlockLiteralContent: tags.string })] });
+    return new LanguageSupport(lang, yaml().support);
+  },
   c: async () => (await import("@codemirror/lang-cpp")).cpp(),
   cpp: async () => (await import("@codemirror/lang-cpp")).cpp(),
   java: async () => (await import("@codemirror/lang-java")).java(),

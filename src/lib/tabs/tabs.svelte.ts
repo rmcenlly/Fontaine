@@ -1,4 +1,4 @@
-import { EditorState, Text } from "@codemirror/state";
+import { EditorState, Text, type ChangeSpec, type TransactionSpec } from "@codemirror/state";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import {
   basename,
@@ -14,6 +14,7 @@ import {
 } from "../ipc/files";
 import { createDocState, EOL_STR, lineSepC, indentC, indentExt, type EditorHooks } from "../editor/setup";
 import { detectIndent } from "../editor/indent";
+import { saveFixes } from "../editor/saveFixes";
 import { detectLanguage, languageLabel } from "../editor/languages";
 import { settings } from "../settings.svelte";
 import { confirmDialog, notify } from "../ui/overlays.svelte";
@@ -66,7 +67,9 @@ export interface Tab {
 /** What a virtual tab shows. `key` identifies it, so opening the same thing again reuses the tab. */
 export type VirtualTab =
   | { kind: "diff"; key: string; path: string; mode: "worktree" | "staged" }
-  | { kind: "text"; key: string };
+  | { kind: "text"; key: string }
+  /** The Settings editor. */
+  | { kind: "settings"; key: string };
 
 export type MdView = "text" | "live" | "split" | "preview";
 
@@ -180,6 +183,7 @@ function hooksFor(id: string): EditorHooks {
       const dirty = changed || tab.metaChanged;
       if (tab.dirty !== dirty) tab.dirty = dirty;
       scheduleStash(id);
+      if (settings.autoSave === "afterDelay") scheduleAutoSave(id);
       for (const fn of docListeners) fn(id, state);
       // Untitled documents follow their first line (`#!/bin/bash`, `<?xml`), as in VS Code.
       if (!tab.path && !tab.languageManual) {
@@ -345,7 +349,7 @@ function nextUntitledNo(): number {
 
 export function newUntitled(text = "") {
   const no = nextUntitledNo();
-  const tab = blankTab({ title: `Untitled-${no}`, untitledNo: no, loaded: true, eol: "crlf", noteId: newStoreId("n") });
+  const tab = blankTab({ title: `Untitled-${no}`, untitledNo: no, loaded: true, eol: settings.defaultEol, noteId: newStoreId("n") });
   docStates.set(tab.id, createDocState(text, docOptions(tab), hooksFor(tab.id)));
   cleanDocs.set(tab.id, Text.empty);
   insertTab(tab);
@@ -481,7 +485,9 @@ export async function loadTab(id: string, opts: { encoding?: string; keepView?: 
       docStates.delete(id);
       return;
     }
-    const indent = detectIndent(text.length > 200_000 ? text.slice(0, 200_000) : text, { insertSpaces: settings.insertSpaces, size: settings.tabSize });
+    const indent = settings.detectIndentation
+      ? detectIndent(text.length > 200_000 ? text.slice(0, 200_000) : text, { insertSpaces: settings.insertSpaces, size: settings.tabSize })
+      : { insertSpaces: settings.insertSpaces, size: settings.tabSize };
     t.insertSpaces = indent.insertSpaces;
     t.tabSize = indent.size;
     // Extensionless files (scripts, `LICENSE`) get a second look at their first line.
@@ -545,9 +551,38 @@ export async function activate(id: string) {
 /** Called after every successful save with the written path (settings.json reload etc.). */
 export const savedHooks = new Set<(path: string) => void>();
 
-async function writeTab(tab: Tab, path: string, sourcePath: string | null): Promise<boolean> {
-  const state = docStates.get(tab.id);
+/** The editor view, and which tab it is showing (Editor.svelte binds it). */
+let boundView: { state: EditorState; dispatch: (spec: TransactionSpec) => void } | null = null;
+let boundTab: () => string | null = () => null;
+
+export function bindEditorView(view: NonNullable<typeof boundView>, tabId: () => string | null) {
+  boundView = view;
+  boundTab = tabId;
+  return () => {
+    if (boundView === view) boundView = null;
+  };
+}
+
+/** Applies changes to a tab's document, through the view when it is the one on screen. */
+function changeDoc(id: string, changes: ChangeSpec[]): EditorState | undefined {
+  if (boundView && boundTab() === id) {
+    boundView.dispatch({ changes, userEvent: "input.save" });
+    return boundView.state;
+  }
+  const state = docStates.get(id);
+  if (!state) return undefined;
+  const next = state.update({ changes }).state;
+  docStates.set(id, next);
+  return next;
+}
+
+async function writeTab(tab: Tab, path: string, sourcePath: string | null, fixes = true): Promise<boolean> {
+  let state = docStates.get(tab.id);
   if (!state) return false;
+  if (fixes && (tab.dirty || tab.metaChanged) && !tab.readonly && (settings.trimTrailingWhitespace || settings.insertFinalNewline)) {
+    const fixes = saveFixes(state, { trim: settings.trimTrailingWhitespace, finalNewline: settings.insertFinalNewline, markdown: tab.languageId === "markdown" });
+    if (fixes.length) state = changeDoc(tab.id, fixes) ?? state;
+  }
   try {
     const unchanged = !tab.dirty && !tab.metaChanged && sourcePath;
     let saved;
@@ -647,6 +682,44 @@ export async function saveTabAs(id: string): Promise<boolean> {
 
 export async function saveAll() {
   for (const t of tabsState.tabs) if (t.dirty) await saveTab(t.id);
+}
+
+/* ---------- Auto save ---------- */
+
+const autoSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const autoSaving = new Set<string>();
+
+/** Auto save writes only files that are safe to write unasked: never notes, read-only files or conflicts. */
+function autoSavable(t: Tab): boolean {
+  return !!t.path && t.dirty && t.loaded && !t.binary && !t.readonly && !t.virtual && t.conflict === "none";
+}
+
+async function autoSaveTab(id: string) {
+  const tab = getTab(id);
+  if (!tab || !autoSavable(tab) || autoSaving.has(id)) return;
+  autoSaving.add(id);
+  try {
+    // No trim or final newline: they would eat the space just typed while the user is still typing.
+    await writeTab(tab, tab.path!, tab.path, false);
+  } finally {
+    autoSaving.delete(id);
+  }
+}
+
+function scheduleAutoSave(id: string) {
+  clearTimeout(autoSaveTimers.get(id));
+  autoSaveTimers.set(
+    id,
+    setTimeout(() => {
+      autoSaveTimers.delete(id);
+      if (settings.autoSave === "afterDelay") void autoSaveTab(id);
+    }, settings.autoSaveDelay),
+  );
+}
+
+/** "When the window loses focus" auto save. */
+export async function autoSaveAll() {
+  for (const t of tabsState.tabs) if (autoSavable(t)) await autoSaveTab(t.id);
 }
 
 /* ---------- Closing ---------- */

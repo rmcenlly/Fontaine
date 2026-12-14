@@ -13,6 +13,7 @@ import {
   flushStashes,
   newUntitled,
   openPath,
+  openVirtual,
   openWithDialog,
   reopenWithEncoding,
   saveAll,
@@ -96,7 +97,7 @@ export async function persistNow() {
       session: sessions.activeId,
       recentFiles: tabsState.recentFiles,
       markdownViews: rememberedViews(),
-      layout: { sidebarVisible: layout.sidebarVisible, view: layout.view, zoom: layout.zoom },
+      layout: { sidebarVisible: layout.sidebarVisible, view: layout.view },
       workspace: { recent: workspace.recent },
     }).catch(() => {}),
     writeActiveSession(),
@@ -530,11 +531,13 @@ export async function requestQuit() {
   await quit();
 }
 
-function setZoom(z: number) {
-  layout.zoom = Math.round(Math.max(0.6, Math.min(2, z)) * 10) / 10;
+/** Sets the window zoom (a factor; 1 = 100%). Ctrl+0 returns to the baseZoom setting. */
+export function setZoom(z: number) {
+  layout.zoom = Math.round(Math.max(0.5, Math.min(3, z)) * 100) / 100;
   getCurrentWebview().setZoom(layout.zoom).catch(() => {});
-  schedulePersist();
 }
+
+export const baseZoomFactor = () => settings.baseZoom / 100;
 
 /** Ctrl+Shift+F: always shows and focuses Inquire, prefilled with the selection (VS Code behaviour). */
 function showInquire(replace = false) {
@@ -628,8 +631,22 @@ export function registerCommands() {
     { id: "view.density", title: "Density…", category: "Preferences", run: pickDensity },
     { id: "view.zoomIn", title: "Zoom In", category: "View", key: "Ctrl+=", keys: ["Ctrl+Shift+="], run: () => setZoom(layout.zoom + 0.1) },
     { id: "view.zoomOut", title: "Zoom Out", category: "View", key: "Ctrl+-", run: () => setZoom(layout.zoom - 0.1) },
-    { id: "view.zoomReset", title: "Reset Zoom", category: "View", key: "Ctrl+0", run: () => setZoom(1) },
-    { id: "pref.settings", title: "Open Settings (JSON)", category: "Preferences", key: "Ctrl+,", run: () => openDataFile("settings.json", $state.snapshot(settings)) },
+    { id: "view.zoomReset", title: "Reset Zoom", category: "View", key: "Ctrl+0", run: () => setZoom(baseZoomFactor()) },
+    {
+      id: "pref.settings",
+      title: "Open Settings",
+      category: "Preferences",
+      key: "Ctrl+,",
+      keywords: "preferences options configure",
+      run: () => void openVirtual({ kind: "settings", key: "settings" }, "Settings"),
+    },
+    {
+      id: "pref.settingsJson",
+      title: "Open Settings (JSON)",
+      category: "Preferences",
+      keywords: "preferences settings.json edit file",
+      run: () => openDataFile("settings.json", $state.snapshot(settings)),
+    },
     {
       id: "pref.colors",
       title: "Customize Colors (colors.json)",

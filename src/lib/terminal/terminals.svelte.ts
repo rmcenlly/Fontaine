@@ -106,7 +106,7 @@ export function removeTab(key: number) {
   if (terminals.active === key) activateTerminal(terminals.tabs[Math.min(i, terminals.tabs.length - 1)].key);
 }
 
-async function shellsKnown(): Promise<Shell[]> {
+export async function shellsKnown(): Promise<Shell[]> {
   if (!terminals.shells.length) terminals.shells = await terminalShells().catch(() => []);
   return terminals.shells;
 }

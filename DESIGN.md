@@ -165,20 +165,33 @@ terminal colours; xterm.js raises any foreground under 4.5:1 at runtime (`minimu
 
 On a light page the "bright" colours are darker, not lighter: brightness there means emphasis.
 
-Syntax (`tokenColors`) on paper:
+Syntax (`tokenColors`) on paper. The code colours follow Melinoe, a green-led VS Code theme: green
+keywords, teal control flow, mint keys and properties (a deeper mint than Melinoe's `#9CE0BB`, which read as white beside cream text), salmon strings, blue types and mauve
+comments. Fontaine adds two changes. Variables stay in the cream (or ink) text colour, so the
+code still reads as Fontaine. Functions are gold rather than Melinoe's pale yellow, which is too
+close to cream. Keys and values must look different: YAML's plain values are strings
+(`languagePacks.ts`), as in VS Code, so `name: web` is mint then salmon. Markdown and diff
+colours are unchanged, because Live Markdown matches the preview.
 
 | Scope group | Light | Dark |
 |---|---|---|
-| Keyword, storage | `#B4432F` | `#E07A63` |
-| Function, method | `#3D5A80` | `#8FB3E0` |
-| Type, class, namespace | `#7A5A12` | `#D9C27F` |
-| String | `#3E7A4F` | `#9CC79F` |
-| Number, constant | `#8E3FA0` | `#C58AD6` |
-| Comment | `#8A867A` italic | `#7D8982` italic |
-| Variable, property | `#22231F` | `#E1DCCD` |
+| Keyword, storage, tag, `true`/`null`/`this` | `#2D6B3A` | `#3A9D60` |
+| Control flow, import | `#006B80` | `#1ADADA` |
+| Function, method | `#7A5A0C` | `#E2C675` |
+| Type, class, namespace | `#1F5F92` | `#4FC1FF` |
+| Constant, enum member, built-in class | `#1A6E37` | `#3AD970` |
+| Property, key, attribute | `#00705A` | `#5FD3A0` |
+| String | `#9A4A2C` | `#CE9178` |
+| Number | `#4F6B36` | `#B5CEA8` |
+| Regexp / escape | `#A8343A` / `#8E3FA0` | `#D16969` / `#D7BA7D` |
+| Comment | `#86507F` italic | `#AE77A7` italic |
+| Variable, parameter | `#22231F` | `#E1DCCD` |
 | Punctuation, operator | `#4A4A42` | `#AEB3A8` |
 | Markup heading | `#22231F` bold | `#E1DCCD` bold |
 | Markup link | `#3D5A80` underline | `#8FB3E0` underline |
+
+Every code colour reaches 4.5:1 on its paper (`contrast.test.ts`). Some of Fontaine Light's
+Markdown and diff colours (quote, inline code, inserted, changed) are below that and still to fix.
 
 All body text pairs must reach 4.5:1 and non-text marks (focus rings, gutter bars, inactive
 icons) 3:1. `src/lib/theme/contrast.test.ts` checks every pair the UI draws in both Fontaine
@@ -223,8 +236,11 @@ that changes:
 | `--f-tab-h` / `--f-tab-h-active` | 30 / 34px | 32 / 36px |
 | `--f-card-h` (Acquire card) | 38px | 44px |
 | `--f-status-h` | 26px | 28px |
-| `--f-code-size` / `--f-code-lh` | 13 / 20px | 14 / 22px |
 | `--f-indent` (tree) | 12px | 14px |
+
+The code size is its own setting since 2026-12-14: `--f-code-size` is `editorFontSize` (13px by
+default) and `--f-code-lh` follows `editorLineHeight` (0 means 1.54 × the size, rounded, which
+gives 20px at 13px). Comfortable density used to raise code to 14 / 22px.
 
 ## 6. Components
 
@@ -283,6 +299,23 @@ that changes:
   case, whole word) are 22px icon buttons inside the input. The on state is the inactive-tab card
   (`--f-tab-bg` with `--f-text`), not card stock (`--f-select-bg` matches light paper and would
   vanish) and never blue (blue is focus only).
+- **Settings editor** (Ctrl+, or the rail's Settings icon; "Open Settings (JSON)" opens the file).
+  A tab on `--f-paper`: an 18px "Settings" title, a search box (every word, any order, over
+  titles, help and keywords) and an **Edit settings.json** button. On the left is a 168px list of
+  groups, and on the right the settings in a 760px column under brass group headings. Each has
+  "Group: **Title**", one sentence of help in `--f-secondary`, and a control (checkbox, select,
+  number with unit, or text, mono for font lists). A changed setting carries a 2px `--f-signal`
+  edge and a Reset link. Changes save to settings.json at once; themes apply immediately. The list
+  is `src/lib/settingsUi.ts`, and a test fails if a setting is missing from it.
+  Behaviour worth knowing:
+  - *Auto save* (off by default) never saves untitled notes, read-only files or files changed on disk. It
+    skips trimming and the final newline, which would remove a space the user has just typed.
+  - *Follow .gitignore* (on) and *Files to Hide* (patterns as in .gitignore, comma-separated) are sent
+    to the backend's shared walker, so the Explorer, Acquire and Inquire agree. Changing either
+    reopens the folder and keeps open folders open. Hidden entries are gone; ignored ones show dimmed.
+  - *Mouse Wheel Zoom* (off) zooms the whole window like Ctrl+=.
+  - *Confirm Delete* (on) asks before the Explorer deletes.
+  - *Auto Close Brackets* (on) and *Scrollback* (5000 lines) apply to open editors and terminals as well.
 - **Markdown views** (M5). A Markdown file shows as Text, Live, Split or Preview; the status bar
   names the view and opens a picker, and Ctrl+Shift+V cycles through them. The last view is
   remembered per file; `markdownDefaultView` (default Text) decides the first.
@@ -380,6 +413,13 @@ that changes:
   joins, `currentColor`.
 - **Custom icons** (same grid and stroke): **source control**, a squarer branch with nodes at
   (8,6), (8,18) and (16,8), approved in round 3; and **Sessions**, two stacked cards.
+- **File types in the explorer** (`src/lib/ui/fileIcons.ts`): a Lucide file shape per kind (code,
+  braces for data, text for docs, cog for tool configs, lock, image, terminal, archive, package
+  for package.json and Cargo.toml, the branch for git files; folder or open folder), 15px at
+  stroke 1.7, after the chevron. Colour is a hue family (code blue, markup orange, style violet,
+  data amber, docs sage, config slate, images rose, shell green, archives tan) mixed 72% with
+  `--f-side-fg` in OKLCH, so it reads on light and dark sidebars; folders use `--f-label`. On the
+  selected row the icon takes the row's text colour.
 - No unicode glyphs or emoji as icons (chevrons, branch symbols, pins and arrows are all SVG). The
   `↑2 ↓0` ahead/behind arrows are SVG too.
 

@@ -4,7 +4,8 @@
  * explorer tree and Inquire.
  */
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { closeWorkspace, gitHead, onIndexProgress, onWorkspaceChanged, openWorkspace, workspaceStatus } from "../ipc/workspace";
+import { closeWorkspace, gitHead, onIndexProgress, onWorkspaceChanged, openWorkspace, setWorkspaceFilters, workspaceStatus } from "../ipc/workspace";
+import { excludePatterns, settings } from "../settings.svelte";
 import { notify } from "../ui/overlays.svelte";
 
 export const workspace = $state({
@@ -62,6 +63,7 @@ export async function openFolder(root: string): Promise<boolean> {
     workspace.indexing = true;
     workspace.indexed = 0;
     workspace.root = root;
+    await applyFilters();
     const info = await openWorkspace(root);
     workspace.root = info.root;
     workspace.name = info.name;
@@ -83,6 +85,18 @@ export async function openFolder(root: string): Promise<boolean> {
     workspace.recent = workspace.recent.filter((r) => r.toLowerCase() !== root.toLowerCase());
     return false;
   }
+}
+
+let appliedFilters = "";
+
+/** Sends the hide settings to the backend; true when they changed since the last call. */
+export async function applyFilters(): Promise<boolean> {
+  const exclude = excludePatterns(settings.filesExclude);
+  const key = JSON.stringify([settings.filesUseGitignore, exclude]);
+  if (key === appliedFilters) return false;
+  await setWorkspaceFilters(settings.filesUseGitignore, exclude);
+  appliedFilters = key;
+  return true;
 }
 
 export async function openFolderDialog() {

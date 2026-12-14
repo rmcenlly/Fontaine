@@ -138,6 +138,7 @@ pub fn run() {
             state::data_file_path,
             jobs::cancel_job,
             workspace::open_workspace,
+            workspace::set_workspace_filters,
             workspace::close_workspace,
             workspace::workspace_status,
             workspace::list_dir,

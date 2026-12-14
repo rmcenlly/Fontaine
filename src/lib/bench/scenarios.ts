@@ -162,6 +162,9 @@ export async function shot(view: string, dir: string, files: string[]) {
     await new Promise((r) => setTimeout(r, 400));
     x.typeInto(key, "git -c color.ui=always log --oneline --decorate -8 & git -c color.ui=always status -sb\r");
     await new Promise((r) => setTimeout(r, 2000));
+  } else if (view === "settings") {
+    const { run } = await import("../commands/registry.svelte");
+    run("pref.settings");
   } else if (view === "theme") {
     await pickTheme();
   } else if (view === "language") {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { allLanguages } from "./languages";
-import { loadLanguage } from "./languagePacks";
+import { loadLanguage, loadLanguageSupport } from "./languagePacks";
 
 describe("language packs", () => {
   // Every language the picker offers loads, or is deliberately plain (CodeMirror has no Makefile or
@@ -15,4 +15,20 @@ describe("language packs", () => {
       else expect(ext).not.toBeNull();
     });
   }
+});
+
+describe("YAML highlighting", () => {
+  it("colours plain values as strings and keeps keys as properties", async () => {
+    const { highlightTree, tagHighlighter, tags } = await import("@lezer/highlight");
+    const support = await loadLanguageSupport("yaml");
+    const doc = "name: web\nport: 8080\nlist:\n  - item\n";
+    const tree = support!.language.parser.parse(doc);
+    const marks: string[] = [];
+    const hl = tagHighlighter([
+      { tag: tags.string, class: "str" },
+      { tag: tags.definition(tags.propertyName), class: "key" },
+    ]);
+    highlightTree(tree, hl, (from, to, cls) => marks.push(`${doc.slice(from, to)}=${cls}`));
+    expect(marks).toEqual(["name=key", "web=str", "port=key", "8080=str", "list=key", "item=str"]);
+  });
 });

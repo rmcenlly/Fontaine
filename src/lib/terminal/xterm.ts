@@ -29,6 +29,7 @@ interface Live {
 const live = new Map<number, Live>();
 
 function codeSize(): number {
+  if (settings.terminalFontSize > 0) return settings.terminalFontSize;
   const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--f-code-size"));
   return Number.isFinite(v) ? v : 13;
 }
@@ -69,7 +70,7 @@ function create(key: number): Live {
     cursorBlink: true,
     cursorStyle: "bar",
     cursorInactiveStyle: "outline",
-    scrollback: 5000,
+    scrollback: settings.terminalScrollback,
     // Raises any foreground below AA against the background, as VS Code does by default.
     minimumContrastRatio: 4.5,
     allowTransparency: false,
@@ -208,6 +209,7 @@ export function restyle() {
     if (l.host) l.host.style.background = theme?.background ?? "";
     l.term.options.fontFamily = fontStack();
     l.term.options.fontSize = codeSize();
+    l.term.options.scrollback = settings.terminalScrollback;
     if (l.host?.offsetWidth) l.fit.fit();
   }
 }

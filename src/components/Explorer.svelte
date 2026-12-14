@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import Icon from "../lib/ui/Icon.svelte";
+  import { fileIcon } from "../lib/ui/fileIcons";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import { workspace } from "../lib/workspace/workspace.svelte";
   import { collapse, collapseAll, entryOf, expand, parentOf, reveal, rootError, rows as treeRows, toggle, tree, type Row } from "../lib/workspace/tree.svelte";
@@ -9,6 +10,7 @@
   import { confirmDialog, notify } from "../lib/ui/overlays.svelte";
   import { focusEditor } from "../lib/app.svelte";
   import { dirTone, entryAt, git, letterOf, toneOf } from "../lib/git/git.svelte";
+  import { settings } from "../lib/settings.svelte";
 
   const rows = $derived(treeRows());
   const index = $derived(rows.findIndex((r) => r.rel === tree.selected));
@@ -161,7 +163,7 @@
   async function remove(rel: string) {
     const r = rows.find((x) => x.rel === rel);
     const name = rel.slice(rel.lastIndexOf("/") + 1);
-    const choice = await confirmDialog({
+    const choice = !settings.explorerConfirmDelete ? "ok" : await confirmDialog({
       title: `Move ${name} to the Recycle Bin?`,
       message: r?.isDir ? "The folder and everything in it can be restored from the Recycle Bin." : "You can restore it from the Recycle Bin.",
       buttons: [
@@ -365,6 +367,7 @@
       {@const ge = git.version >= 0 && !r.isDir ? entryAt(abs(r.rel)) : undefined}
       {@const tone = ge ? toneOf(ge) : r.isDir && git.version >= 0 ? dirTone(abs(r.rel)) : undefined}
       {@const i = first + k}
+      {@const fi = fileIcon(r.name, r.isDir, r.expanded)}
       {@const shift = editRowIndex >= 0 && i >= editRowIndex ? rowH : 0}
       <!-- svelte-ignore a11y_click_events_have_key_events (the tree container handles keys) -->
       <div
@@ -412,6 +415,7 @@
         <span class="chev" aria-hidden="true">
           {#if r.isDir}<Icon name={r.expanded ? "chevronDown" : "chevronRight"} size={14} />{/if}
         </span>
+        <span class="ficon tone-{fi.tone}" aria-hidden="true"><Icon name={fi.icon} size={15} stroke={1.7} /></span>
         {#if edit?.mode === "rename" && edit.rel === r.rel}
           <input
             class="edit"
@@ -520,6 +524,34 @@
     width: 16px;
     flex: none;
     opacity: 0.8;
+  }
+  /* File-type icon: a hue family mixed toward the sidebar text, so it reads on any sidebar. */
+  .ficon {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    flex: none;
+    margin-right: 2px;
+    --tone: var(--f-side-fg);
+    color: color-mix(in oklch, var(--tone) 72%, var(--f-side-fg));
+  }
+  .tone-code { --tone: #5fa8e8; }
+  .tone-markup { --tone: #ec8a58; }
+  .tone-style { --tone: #b58be6; }
+  .tone-data { --tone: #dcbf4e; }
+  .tone-doc { --tone: #6fc29a; }
+  .tone-config { --tone: #93a3b0; }
+  .tone-image { --tone: #e07fb0; }
+  .tone-media { --tone: #e07fb0; }
+  .tone-archive { --tone: #b8946a; }
+  .tone-shell { --tone: #8fcf62; }
+  .tone-folder { --tone: var(--f-label); }
+  .tone-plain {
+    color: var(--f-side-fg);
+    opacity: 0.7;
+  }
+  .row.on .ficon {
+    color: inherit;
   }
   .name {
     flex: 1;

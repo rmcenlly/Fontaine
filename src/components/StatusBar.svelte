@@ -1,6 +1,6 @@
 <script lang="ts">
   import { activeTab } from "../lib/tabs/tabs.svelte";
-  import { encodingLabel, pickEncoding, pickEol, pickIndent, pickLanguage, pickMdView, openAcquire } from "../lib/app.svelte";
+  import { baseZoomFactor, encodingLabel, layout, pickEncoding, pickEol, pickIndent, pickLanguage, pickMdView, openAcquire, setZoom } from "../lib/app.svelte";
   import { hasViews, viewLabel, viewOf } from "../lib/markdown/views.svelte";
   import { chordState } from "../lib/commands/registry.svelte";
   import { settings } from "../lib/settings.svelte";
@@ -11,7 +11,7 @@
   import { pickBranch, pushRemote } from "../lib/git/actions";
 
   const tab = $derived(activeTab());
-  const text = $derived(tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf && tab.virtual?.kind !== "diff" ? tab : null);
+  const text = $derived(tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf && tab.virtual?.kind !== "diff" && tab.virtual?.kind !== "settings" ? tab : null);
   const branch = $derived(git.status?.branch ?? null);
   const REMOTE_VERB = { fetch: "Fetching", pull: "Pulling", push: "Pushing" } as const;
 </script>
@@ -87,6 +87,9 @@
       {/if}
     {/if}
     {#if settings.wordWrap}<span class="seg">Wrap</span>{/if}
+    {#if Math.abs(layout.zoom - baseZoomFactor()) > 0.001}
+      <button class="seg tabular" onclick={() => setZoom(baseZoomFactor())} title="Zoomed from your base of {settings.baseZoom}%. Click (or Ctrl+0) to go back" aria-label="Zoom {Math.round(layout.zoom * 100)}%. Reset to {settings.baseZoom}%">{Math.round(layout.zoom * 100)}%</button>
+    {/if}
   </div>
 </footer>
 

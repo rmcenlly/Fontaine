@@ -35,7 +35,7 @@ ul.contains-task-list { list-style: none; padding-left: 0.4em; }
 li.task-list-item > ul { padding-left: 1.6em; }
 li.task-list-item:has(> input:checked) { color: var(--f-secondary); text-decoration: line-through; }
 input[type=checkbox] { margin: 0 0.45em 0 0; vertical-align: -0.1em; accent-color: var(--f-signal); cursor: pointer; }
-code, kbd, pre { font-family: var(--f-code-font); font-variant-ligatures: none; }
+code, kbd, pre { font-family: var(--f-code-font); font-variant-ligatures: var(--f-code-ligatures, none); }
 :not(pre) > code { font-size: 0.88em; background: var(--f-md-code-bg); border-radius: 3px; padding: 0.1em 0.3em; }
 pre {
   font-size: var(--f-code-size);

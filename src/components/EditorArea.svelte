@@ -11,7 +11,8 @@
 
   const tab = $derived(activeTab());
   const isDiff = $derived(tab?.virtual?.kind === "diff");
-  const showEditor = $derived(!!tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf && !isDiff);
+  const isSettings = $derived(tab?.virtual?.kind === "settings");
+  const showEditor = $derived(!!tab && tab.loaded && !tab.binary && !tab.error && !tab.pdf && !isDiff && !isSettings);
   const view = $derived(viewOf(tab));
   const withPreview = $derived(showEditor && (view === "split" || view === "preview"));
 
@@ -19,6 +20,10 @@
   let Preview = $state<Component<{ tab: NonNullable<typeof tab>; split: boolean }> | null>(null);
   let PdfView = $state<Component<{ tab: NonNullable<typeof tab> }> | null>(null);
   let DiffView = $state<Component<{ tab: NonNullable<typeof tab> }> | null>(null);
+  let SettingsView = $state<Component | null>(null);
+  $effect(() => {
+    if (isSettings && !SettingsView) import("./SettingsView.svelte").then((m) => (SettingsView = m.default));
+  });
   $effect(() => {
     if (tab?.pdf && !PdfView) import("./PdfView.svelte").then((m) => (PdfView = m.default));
   });
@@ -67,6 +72,8 @@
   {#if tab && isDiff && DiffView}
     {#key tab.id + (tab.virtual?.kind === "diff" ? tab.virtual.mode : "")}<DiffView {tab} />{/key}
   {/if}
+
+  {#if isSettings && SettingsView}<SettingsView />{/if}
 
   {#if !tab}
     <div class="empty home">
